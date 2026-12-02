@@ -374,7 +374,7 @@ export function PricesView({
                     {p.vendorName}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {p.locationName ?? '—'}
+                    {p.locationName ?? 'All regions'}
                   </TableCell>
                   <TableCell>
                     <Badge variant="secondary" className="font-normal">

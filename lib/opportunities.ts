@@ -195,7 +195,12 @@ export async function buildOpportunities(
     if (costWeight > 0) {
       p.paidUnitCost = costVol / costWeight
     } else {
-      const own = ownOffer.get(p.id)
+      // A price with no location is network-wide, so it counts for every site.
+      const candidates = [
+        ownOffer.get(p.id),
+        ownOffer.get(`${p.productId}:null`),
+      ].filter((v): v is number => v !== undefined)
+      const own = candidates.length > 0 ? Math.min(...candidates) : undefined
       if (own !== undefined) {
         p.paidUnitCost = own
         p.paidEstimated = true

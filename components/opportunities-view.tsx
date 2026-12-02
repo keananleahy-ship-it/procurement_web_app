@@ -127,7 +127,10 @@ export function OpportunitiesView({ data }: { data: OpportunitiesData }) {
       const offers = (data.groups[p.groupKey]?.offers ?? []).filter(
         (o) => supplier === ALL || o.vendorName === supplier,
       )
-      const bestHere = offers.find((o) => o.locationId === p.locationId) ?? null
+      const bestHere =
+        offers.find(
+          (o) => o.locationId === p.locationId || o.locationId === null,
+        ) ?? null
       const bestAnywhere = offers[0] ?? null
       const paid = p.paidUnitCost
       const gap = (o: OpportunityOffer | null) =>
@@ -379,7 +382,7 @@ function OfferList({ row }: { row: Row }) {
               </td>
               <td className="py-1 pr-3">{o.vendorName}</td>
               <td className={cn('py-1 pr-3', o.locationId === row.locationId && 'font-medium')}>
-                {o.locationName ?? '—'}
+                      {o.locationName ?? 'All regions'}
               </td>
               <td className="py-1 pr-3 text-right tabular-nums">
                 {o.packSize} {o.unit ?? ''}

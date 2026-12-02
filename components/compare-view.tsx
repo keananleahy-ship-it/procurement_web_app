@@ -582,7 +582,7 @@ function ComparisonCard({
                           )}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {o.locationName ?? '—'}
+                        {o.locationName ?? 'All regions'}
                       </TableCell>
                       <TableCell>
                         <Badge
