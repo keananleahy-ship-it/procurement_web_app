@@ -128,9 +128,16 @@ async function resolveProductId(
   baseUnit: string | null,
   sku: string | null,
   cache: Map<string, number>,
+  skuCache: Map<string, number>,
 ) {
   const key = name.trim().toLowerCase()
   const cleanSku = sku?.trim() || null
+  // Vendors rename lines between price lists (e.g. "QS FS 0W20 BULK A03Q" ->
+  // "QS FS 0W20_BULK_A03Q"), so a SKU owned by exactly one product wins over
+  // the name. Without this, each new list forks a duplicate product that has
+  // no volumes or traits and never reaches savings opportunities.
+  const skuMatch = cleanSku ? skuCache.get(cleanSku.toLowerCase()) : undefined
+  if (skuMatch !== undefined) return skuMatch
   const existing = cache.get(key)
   if (existing) {
     // The product already exists (e.g. from an earlier import). Backfill its
@@ -157,6 +164,9 @@ async function resolveProductId(
     })
     .returning({ id: products.id })
   cache.set(key, created.id)
+  if (cleanSku && !skuCache.has(cleanSku.toLowerCase())) {
+    skuCache.set(cleanSku.toLowerCase(), created.id)
+  }
   return created.id
 }
 
@@ -188,13 +198,23 @@ export async function commitImport(importId: number): Promise<CommitResult> {
     .select({ id: vendors.id, name: vendors.name })
     .from(vendors)
   const existingProducts = await db
-    .select({ id: products.id, name: products.name })
+    .select({ id: products.id, name: products.name, sku: products.sku })
     .from(products)
 
   const vendorCache = new Map<string, number>()
   for (const v of existingVendors) vendorCache.set(v.name.toLowerCase(), v.id)
   const productCache = new Map<string, number>()
   for (const p of existingProducts) productCache.set(p.name.toLowerCase(), p.id)
+  // Only SKUs owned by a single product are trusted as a match key; an
+  // ambiguous SKU falls back to name matching rather than guessing.
+  const skuOwners = new Map<string, number[]>()
+  for (const p of existingProducts) {
+    const sku = p.sku?.trim().toLowerCase()
+    if (!sku) continue
+    skuOwners.set(sku, [...(skuOwners.get(sku) ?? []), p.id])
+  }
+  const skuCache = new Map<string, number>()
+  for (const [sku, ids] of skuOwners) if (ids.length === 1) skuCache.set(sku, ids[0])
 
   let committed = 0
   let skipped = 0
@@ -215,6 +235,7 @@ export async function commitImport(importId: number): Promise<CommitResult> {
       r.baseUnit,
       r.sku,
       productCache,
+      skuCache,
     )
 
     await db.insert(vendorPrices).values({
