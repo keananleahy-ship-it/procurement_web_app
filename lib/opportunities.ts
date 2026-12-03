@@ -83,10 +83,34 @@ function toOffer(o: Awaited<ReturnType<typeof getAllRows>>[number] & {
   }
 }
 
+type OfferRow = Awaited<ReturnType<typeof getAllRows>>[number]
+
+// A vendor's newer quote for the same product retires its older ones wherever
+// the newer quote applies: the same location, or everywhere when it has none.
+// Without this, a stale cheaper quote keeps winning after a vendor reprices.
+export function dropSupersededOffers<T extends OfferRow>(rows: T[]): T[] {
+  const latest = new Map<string, string>()
+  for (const r of rows) {
+    if (!r.effectiveDate) continue
+    for (const scope of [r.locationId, 'any']) {
+      if (scope === 'any' && r.locationId !== null) continue
+      const key = `${r.vendorId}:${r.productId}:${scope}`
+      const prev = latest.get(key)
+      if (!prev || r.effectiveDate > prev) latest.set(key, r.effectiveDate)
+    }
+  }
+  return rows.filter((r) => {
+    const date = r.effectiveDate ?? ''
+    const sameScope = latest.get(`${r.vendorId}:${r.productId}:${r.locationId}`)
+    const networkWide = latest.get(`${r.vendorId}:${r.productId}:any`)
+    return !(sameScope && sameScope > date) && !(networkWide && networkWide > date)
+  })
+}
+
 export async function buildOpportunities(
   tightness: Tightness,
 ): Promise<OpportunitiesData> {
-  const [offerRows, volumeRows] = await Promise.all([
+  const [allOfferRows, volumeRows] = await Promise.all([
     getAllRows(),
     db
       .select({
@@ -111,6 +135,8 @@ export async function buildOpportunities(
       .leftJoin(locations, eq(locations.id, purchaseVolumes.locationId))
       .leftJoin(products, eq(products.id, purchaseVolumes.productId)),
   ])
+
+  const offerRows = dropSupersededOffers(allOfferRows)
 
   // Group every offer by its comparison key; unkeyable offers can't be
   // compared with anything and are left out.
@@ -195,7 +221,12 @@ export async function buildOpportunities(
     if (costWeight > 0) {
       p.paidUnitCost = costVol / costWeight
     } else {
-      const own = ownOffer.get(p.id)
+      // A price with no location is network-wide, so it counts for every site.
+      const candidates = [
+        ownOffer.get(p.id),
+        ownOffer.get(`${p.productId}:null`),
+      ].filter((v): v is number => v !== undefined)
+      const own = candidates.length > 0 ? Math.min(...candidates) : undefined
       if (own !== undefined) {
         p.paidUnitCost = own
         p.paidEstimated = true
