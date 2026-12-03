@@ -45,6 +45,7 @@ import {
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { formatNumber } from '@/lib/format'
+import { isNotApplicableText } from '@/lib/not-applicable'
 import {
   VALIDATION_ATTRIBUTE_KEYS,
   vocabularyFor,
@@ -116,6 +117,7 @@ export function ValidationView({
   const [query, setQueryState] = useState('')
   const deferredQuery = useDeferredValue(query)
   const [status, setStatus] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const scrollRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLTableRowElement>(null)
@@ -131,10 +133,30 @@ export function ValidationView({
   }
 
   function run(fn: () => Promise<void>) {
+    setError(null)
     startTransition(async () => {
-      await fn()
+      try {
+        await fn()
+      } catch {
+        setStatus(null)
+        setError("Couldn't save that change. Please try again.")
+        return
+      }
       router.refresh()
     })
+  }
+
+  function reportSave(res: { clearedSignOffs: number; error?: string }) {
+    if (res.error) {
+      setStatus(null)
+      setError(res.error)
+      return
+    }
+    setStatus(
+      res.clearedSignOffs > 0
+        ? `Updated globally · cleared ${res.clearedSignOffs} prior sign-off(s) for re-confirmation.`
+        : 'Updated globally across all sites.',
+    )
   }
 
   function runAiSuggest() {
@@ -389,6 +411,11 @@ export function ValidationView({
           {status}
         </p>
       )}
+      {error && (
+        <p className="text-xs font-medium text-destructive" role="alert">
+          {error}
+        </p>
+      )}
 
       {/* Records table */}
       <Card className="overflow-hidden p-0">
@@ -458,11 +485,7 @@ export function ValidationView({
                             key: 'supplier',
                             value,
                           })
-                          setStatus(
-                            res.clearedSignOffs > 0
-                              ? `Updated globally · cleared ${res.clearedSignOffs} prior sign-off(s) for re-confirmation.`
-                              : 'Updated globally across all sites.',
-                          )
+                          reportSave(res)
                         })
                       }
                       onAccept={() =>
@@ -526,11 +549,7 @@ export function ValidationView({
                               key: c.key,
                               value,
                             })
-                            setStatus(
-                              res.clearedSignOffs > 0
-                                ? `Updated globally · cleared ${res.clearedSignOffs} prior sign-off(s) for re-confirmation.`
-                                : 'Updated globally across all sites.',
-                            )
+                            reportSave(res)
                           })
                         }
                         onAccept={() =>
@@ -1046,6 +1065,11 @@ function TextAttr({
   const missing = !value
   function commit() {
     const next = draft.trim() ? draft.trim() : null
+    if (isNotApplicableText(next)) {
+      setDraft(value ?? '')
+      onNotApplicable()
+      return
+    }
     if (next !== (value ?? null)) onCommit(next)
   }
   return (
