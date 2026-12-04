@@ -29,6 +29,7 @@ import {
   type AttributeFillInput,
 } from '@/lib/attributes-ai'
 import { canonicalViscosityOrThrow, normalizeViscosity } from '@/lib/viscosity'
+import { isNotApplicableText } from '@/lib/not-applicable'
 import { isMeasureUom } from '@/lib/uom'
 import { resolveOrCreateVendor } from '@/lib/vendors-registry'
 
@@ -329,7 +330,7 @@ export async function updateValidationAttribute(input: {
   locationId: number
   key: AttributeKey
   value: string | null
-}): Promise<{ clearedSignOffs: number }> {
+}): Promise<{ clearedSignOffs: number; error?: string }> {
   const u = await requireUser()
   await assertLocationAccess(u, input.locationId)
   if (!VALIDATION_ATTR_SET.has(input.key) || !PRODUCT_ATTR_KEYS.has(input.key)) {
@@ -337,12 +338,33 @@ export async function updateValidationAttribute(input: {
   }
   const clean = input.value?.trim() ? input.value.trim() : null
 
+  if (isNotApplicableText(clean)) {
+    return setAttributeNotApplicable({
+      productId: input.productId,
+      locationId: input.locationId,
+      key: input.key,
+      notApplicable: true,
+    })
+  }
+
+  // Returned rather than thrown: Next.js replaces thrown Server Action
+  // messages with a generic error in production and the page error boundary
+  // takes over, so the champion would never see which grades are accepted.
+  let stored: string | null
+  try {
+    stored = input.key === 'viscosity' ? canonicalViscosityOrThrow(clean) : clean
+  } catch (e) {
+    return {
+      clearedSignOffs: 0,
+      error: e instanceof Error ? e.message : 'That value is not valid.',
+    }
+  }
+
   // A supplier typed here is also a vendor identity, so register it in the
   // `vendors` table where the rest of the app looks vendors up. Existing
   // vendors are matched ignoring case and punctuation, and the canonical name
   // is what gets stored, so "PHILLIPS 66" resolves to the existing
   // "Phillips66" instead of introducing a third spelling.
-  let stored = input.key === 'viscosity' ? canonicalViscosityOrThrow(clean) : clean
   if (input.key === 'supplier' && clean) {
     const resolved = await resolveOrCreateVendor(u.id, clean)
     if (resolved) stored = resolved.name
