@@ -12,7 +12,8 @@ export const ROLE_LABELS: Record<Role, string> = {
 }
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  viewer: 'Read-only access to all data.',
+  viewer:
+    'Read-only access to all data. Can also validate the catalog for any site they are assigned to.',
   champion: 'Validates catalog data for their assigned site(s) only.',
   uploader: 'Can upload imports, edit prices, and confirm matches.',
   admin: 'Full access, including managing users and roles.',

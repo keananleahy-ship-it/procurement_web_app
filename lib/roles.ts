@@ -5,7 +5,7 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { user } from '@/lib/db/schema'
+import { user, userLocations } from '@/lib/db/schema'
 import {
   type Role,
   canAdmin,
@@ -71,12 +71,20 @@ export async function requireEditor(): Promise<SessionUser> {
 }
 
 // Guard for Catalog Validation write actions (attribute fixes, sign-off, and
-// the AI-suggest pass). Allows site champions in addition to uploaders/admins.
+// the AI-suggest pass). Allows site champions and uploaders/admins, plus any
+// viewer who has been assigned to at least one site — that lets a viewer keep
+// read-only access to the rest of the app while validating their own site.
 // Per-location scoping is enforced separately by assertLocationAccess in the
 // validation actions, so this only checks the capability, not the site.
 export async function requireCatalogValidator(): Promise<SessionUser> {
   const current = await requireUser()
-  if (!canValidateCatalog(current.role)) {
+  if (canValidateCatalog(current.role)) return current
+  const [assignment] = await db
+    .select({ locationId: userLocations.locationId })
+    .from(userLocations)
+    .where(eq(userLocations.userId, current.id))
+    .limit(1)
+  if (!assignment) {
     throw new Error('Forbidden: this action requires catalog-validation access.')
   }
   return current
