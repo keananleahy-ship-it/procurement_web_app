@@ -10,6 +10,7 @@ import {
 import type { ProductComparison, PriceRow } from '@/app/actions/comparisons'
 import { setFreightEstimate } from '@/app/actions/prices'
 import { Badge } from '@/components/ui/badge'
+import { PriceAgeBadge } from '@/components/price-age-badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -704,7 +705,10 @@ function ComparisonCard({
                         )}
                       </TableCell>
                       <TableCell className="text-muted-foreground tabular-nums">
-                        {formatDate(o.effectiveDate)}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {formatDate(o.effectiveDate)}
+                          <PriceAgeBadge effectiveDate={o.effectiveDate} />
+                        </div>
                       </TableCell>
                       <TableCell className="text-right">
                         {o.unitMismatch ? (

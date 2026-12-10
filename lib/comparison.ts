@@ -25,7 +25,7 @@ import {
   normalizeUom,
   pricePerUnitFactor,
 } from '@/lib/uom'
-import { eq } from 'drizzle-orm'
+import { eq, isNull } from 'drizzle-orm'
 import { cache } from 'react'
 
 export type PriceRow = {
@@ -210,6 +210,7 @@ async function loadAllRows(): Promise<
     .leftJoin(products, eq(products.id, vendorPrices.productId))
     .leftJoin(vendors, eq(vendors.id, vendorPrices.vendorId))
     .leftJoin(locations, eq(locations.id, vendorPrices.locationId))
+    .where(isNull(vendorPrices.supersededAt))
 
   return (
     rows

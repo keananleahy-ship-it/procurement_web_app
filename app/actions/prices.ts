@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { vendorPrices } from '@/lib/db/schema'
 import { requireUser, requireEditor } from '@/lib/roles'
 import { desc, eq } from 'drizzle-orm'
+import { refreshSupersededPrices } from '@/lib/price-supersede'
 import { revalidatePath } from 'next/cache'
 
 export async function getPrices() {
@@ -64,7 +65,9 @@ export async function createPrice(formData: FormData) {
     deliveredPrice,
     minOrderQty,
     currency,
+    effectiveDate: new Date().toISOString().slice(0, 10),
   })
+  await refreshSupersededPrices()
   revalidatePath('/prices')
   revalidatePath('/')
 }
@@ -72,6 +75,8 @@ export async function createPrice(formData: FormData) {
 export async function deletePrice(id: number) {
   await requireEditor()
   await db.delete(vendorPrices).where(eq(vendorPrices.id, id))
+  // Deleting the newer quote brings the one it replaced back into comparisons.
+  await refreshSupersededPrices()
   revalidatePath('/prices')
   revalidatePath('/')
 }
