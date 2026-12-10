@@ -21,7 +21,12 @@ import {
   emptyRollup,
   rollupLocationIds,
 } from '@/lib/snowflake-source'
-import { HUTCHENS_SCHEMA } from '@/lib/hutchens-source'
+import {
+  HUTCHENS_SCHEMA,
+  formatVendorNameLines,
+  parseVendorNameLines,
+} from '@/lib/hutchens-source'
+import { Textarea } from '@/components/ui/textarea'
 import { type PullFacets, SnowflakePullFilters } from '@/components/snowflake-pull-filters'
 import { SnowflakeSiteRollup } from '@/components/snowflake-site-rollup'
 import { Button } from '@/components/ui/button'
@@ -67,9 +72,13 @@ export function SnowflakeSourceMapping({
     mapping?.pullOptions ?? {
       excludedCategories: [],
       vendorMap: {},
-      hutchens: { enabled: false, locationId: null },
+      hutchens: { enabled: false, locationId: null, vendorNames: {} },
     },
   )
+  const [vendorNameText, setVendorNameText] = useState(() =>
+    formatVendorNameLines(mapping?.pullOptions.hutchens.vendorNames ?? {}),
+  )
+  const vendorNameParse = parseVendorNameLines(vendorNameText)
   const [facets, setFacets] = useState<PullFacets | null>(null)
   const [lookback, setLookback] = useState(String(mapping?.lookbackMonths ?? 12))
   const [notice, setNotice] = useState<Notice>(null)
@@ -130,11 +139,20 @@ export function SnowflakeSourceMapping({
 
   const save = () =>
     run(async () => {
+      if (vendorNameParse.invalid.length > 0) {
+        return setNotice({
+          ok: false,
+          text: `Hutchens vendor names: can't read "${vendorNameParse.invalid[0]}". Use "id = name".`,
+        })
+      }
       const res = await saveSourceMapping({
         sourceTable: table,
         columnMap,
         siteRollup: rollup,
-        pullOptions,
+        pullOptions: {
+          ...pullOptions,
+          hutchens: { ...pullOptions.hutchens, vendorNames: vendorNameParse.vendorNames },
+        },
         lookbackMonths: Number(lookback),
       })
       setNotice({ ok: res.ok, text: res.message })
@@ -334,8 +352,8 @@ export function SnowflakeSourceMapping({
                   ...prev,
                   hutchens:
                     !v || v === NONE
-                      ? { enabled: false, locationId: prev.hutchens.locationId }
-                      : { enabled: true, locationId: Number(v) },
+                      ? { ...prev.hutchens, enabled: false }
+                      : { ...prev.hutchens, enabled: true, locationId: Number(v) },
                 }))
               }
               disabled={!connected}
@@ -359,6 +377,30 @@ export function SnowflakeSourceMapping({
             scheduled pull replace that location&apos;s spreadsheet volumes, so run a manual
             pull and review it before the next scheduled run.
           </p>
+          <div className="flex max-w-md flex-col gap-2">
+            <Label htmlFor="sf-hutchens-vendors">Hutchens vendor names</Label>
+            <Textarea
+              id="sf-hutchens-vendors"
+              value={vendorNameText}
+              onChange={(e) => setVendorNameText(e.target.value)}
+              placeholder="10918 = Phillips66"
+              rows={6}
+              className="font-mono text-sm"
+              disabled={!connected}
+              aria-describedby="sf-hutchens-vendors-help"
+            />
+            <p
+              id="sf-hutchens-vendors-help"
+              className="text-pretty text-sm leading-relaxed text-muted-foreground"
+            >
+              One <span className="font-mono">id = name</span> per line. Hutchens shares vendor
+              ids only, so ids not listed here show as &quot;Hutchens vendor id&quot;. Names
+              apply on the next pull.{' '}
+              {vendorNameParse.invalid.length > 0
+                ? `${vendorNameParse.invalid.length} line(s) can't be read.`
+                : `${Object.keys(vendorNameParse.vendorNames).length} named.`}
+            </p>
+          </div>
         </section>
 
         <section className="flex flex-col gap-3" aria-labelledby="sf-window-heading">

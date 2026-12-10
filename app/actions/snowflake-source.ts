@@ -13,6 +13,7 @@ import {
   volumeImportRows,
   volumeImports,
 } from '@/lib/db/schema'
+import { MAX_HUTCHENS_VENDOR_NAMES } from '@/lib/hutchens-source'
 import { requireAdmin } from '@/lib/roles'
 import { listSnowflakeColumns, querySnowflake } from '@/lib/snowflake'
 import {
@@ -216,13 +217,23 @@ const mappingSchema = z.object({
         .object({
           enabled: z.boolean(),
           locationId: z.number().int().positive().nullable(),
+          vendorNames: z
+            .record(
+              z.string().regex(/^\d{1,12}$/, 'Hutchens vendor ids must be numbers.'),
+              z.string().trim().min(1).max(120),
+            )
+            .default({})
+            .refine(
+              (m) => Object.keys(m).length <= MAX_HUTCHENS_VENDOR_NAMES,
+              'Too many Hutchens vendor names.',
+            ),
         })
-        .default({ enabled: false, locationId: null }),
+        .default({ enabled: false, locationId: null, vendorNames: {} }),
     })
     .default({
       excludedCategories: [],
       vendorMap: {},
-      hutchens: { enabled: false, locationId: null },
+      hutchens: { enabled: false, locationId: null, vendorNames: {} },
     }),
   lookbackMonths: z.number().int().min(1).max(36),
 })
