@@ -23,6 +23,7 @@ type Row = Purchase & {
 }
 
 const ALL = '__all'
+const NO_PACK = 'Not set'
 const TRAIT_LABEL = Object.fromEntries(TRAITS.map((t) => [t.key, t.label]))
 
 function FilterSelect({
@@ -95,6 +96,7 @@ export function OpportunitiesView({ data }: { data: OpportunitiesData }) {
   const [region, setRegion] = useState(ALL)
   const [location, setLocation] = useState(ALL)
   const [category, setCategory] = useState(ALL)
+  const [pack, setPack] = useState(ALL)
   const [supplier, setSupplier] = useState(ALL)
   const [expanded, setExpanded] = useState<string | null>(null)
 
@@ -105,6 +107,10 @@ export function OpportunitiesView({ data }: { data: OpportunitiesData }) {
       regions: uniq(data.purchases.map((p) => p.region)),
       locations: uniq(data.purchases.map((p) => p.locationName)),
       categories: uniq(data.purchases.map((p) => p.category)),
+      packs: [
+        ...uniq(data.purchases.map((p) => p.packageType)),
+        ...(data.purchases.some((p) => !p.packageType) ? [NO_PACK] : []),
+      ],
       suppliers: uniq(
         Object.values(data.groups).flatMap((g) =>
           g.offers.map((o) => o.vendorName),
@@ -120,6 +126,7 @@ export function OpportunitiesView({ data }: { data: OpportunitiesData }) {
       if (region !== ALL && p.region !== region) continue
       if (location !== ALL && p.locationName !== location) continue
       if (category !== ALL && p.category !== category) continue
+      if (pack !== ALL && (p.packageType ?? NO_PACK) !== pack) continue
       if (!p.groupKey) {
         needs.push(p)
         continue
@@ -149,7 +156,7 @@ export function OpportunitiesView({ data }: { data: OpportunitiesData }) {
     }
     rows.sort((a, b) => b.gapAnywhere - a.gapAnywhere || b.spend - a.spend)
     return { rows, needs }
-  }, [data, region, location, category, supplier])
+  }, [data, region, location, category, pack, supplier])
 
   const kpis = useMemo(() => {
     const covered = rows.filter((r) => r.bestAnywhere && !r.unitMismatch)
@@ -172,6 +179,7 @@ export function OpportunitiesView({ data }: { data: OpportunitiesData }) {
         <FilterSelect label="Region" value={region} options={options.regions} onChange={setRegion} />
         <FilterSelect label="Location" value={location} options={options.locations} onChange={setLocation} />
         <FilterSelect label="Category" value={category} options={options.categories} onChange={setCategory} />
+        <FilterSelect label="Pack size" value={pack} options={options.packs} onChange={setPack} />
         <FilterSelect label="Supplier offers" value={supplier} options={options.suppliers} onChange={setSupplier} />
       </div>
 

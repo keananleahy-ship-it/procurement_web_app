@@ -43,6 +43,7 @@ export type Purchase = {
   productId: number
   productName: string
   category: string | null
+  packageType: string | null
   locationId: number | null
   locationName: string
   region: string | null
@@ -128,6 +129,7 @@ export async function buildOpportunities(
         performanceSpec: products.performanceSpec,
         brand: products.brand,
         packSize: products.packSize,
+        packageType: products.packageType,
         productBaseUnit: products.baseUnit,
         matchStatus: products.matchStatus,
       })
@@ -192,6 +194,7 @@ export async function buildOpportunities(
         productId: r.productId,
         productName: r.productName,
         category: r.category,
+        packageType: r.packageType,
         locationId: r.locationId,
         locationName: r.locationName ?? 'Unassigned',
         region: r.region,
