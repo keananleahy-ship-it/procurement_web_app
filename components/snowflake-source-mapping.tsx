@@ -21,6 +21,7 @@ import {
   emptyRollup,
   rollupLocationIds,
 } from '@/lib/snowflake-source'
+import { HUTCHENS_SCHEMA } from '@/lib/hutchens-source'
 import { type PullFacets, SnowflakePullFilters } from '@/components/snowflake-pull-filters'
 import { SnowflakeSiteRollup } from '@/components/snowflake-site-rollup'
 import { Button } from '@/components/ui/button'
@@ -63,7 +64,11 @@ export function SnowflakeSourceMapping({
   const [hierarchy, setHierarchy] = useState<SiteHierarchyEntry[]>([])
   const [rollup, setRollup] = useState<SiteRollup>(mapping?.siteRollup ?? emptyRollup())
   const [pullOptions, setPullOptions] = useState<PullOptions>(
-    mapping?.pullOptions ?? { excludedCategories: [], vendorMap: {} },
+    mapping?.pullOptions ?? {
+      excludedCategories: [],
+      vendorMap: {},
+      hutchens: { enabled: false, locationId: null },
+    },
   )
   const [facets, setFacets] = useState<PullFacets | null>(null)
   const [lookback, setLookback] = useState(String(mapping?.lookbackMonths ?? 12))
@@ -143,6 +148,14 @@ export function SnowflakeSourceMapping({
     })
 
   const mappedSites = rollupLocationIds(rollup).length
+  const hutchensValue =
+    pullOptions.hutchens.enabled && pullOptions.hutchens.locationId
+      ? String(pullOptions.hutchens.locationId)
+      : NONE
+  const hutchensItems = Object.fromEntries([
+    [NONE, 'Off'],
+    ...locations.map((l) => [String(l.id), l.name]),
+  ])
   const canLoadSites = Boolean(columnMap.site && columnMap.quantity && columnMap.date)
 
   return (
@@ -307,9 +320,50 @@ export function SnowflakeSourceMapping({
           )}
         </section>
 
+        <section className="flex flex-col gap-3" aria-labelledby="sf-hutchens-heading">
+          <h3 id="sf-hutchens-heading" className="text-sm font-medium">
+            5. Hutchens
+          </h3>
+          <div className="flex max-w-xs flex-col gap-2">
+            <Label htmlFor="sf-hutchens-location">Send {HUTCHENS_SCHEMA} purchases to</Label>
+            <Select
+              value={hutchensValue}
+              items={hutchensItems}
+              onValueChange={(v) =>
+                setPullOptions((prev) => ({
+                  ...prev,
+                  hutchens:
+                    !v || v === NONE
+                      ? { enabled: false, locationId: prev.hutchens.locationId }
+                      : { enabled: true, locationId: Number(v) },
+                }))
+              }
+              disabled={!connected}
+            >
+              <SelectTrigger id="sf-hutchens-location" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Off</SelectItem>
+                {locations.map((l) => (
+                  <SelectItem key={l.id} value={String(l.id)}>
+                    {l.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <p className="text-pretty text-sm leading-relaxed text-muted-foreground">
+            Every Hutchens order line with a supplier SKU or a pack size (bulk, drum, pail,
+            case) goes to this location. Fuel lines are left out. Once on, pulls and the
+            scheduled pull replace that location&apos;s spreadsheet volumes, so run a manual
+            pull and review it before the next scheduled run.
+          </p>
+        </section>
+
         <section className="flex flex-col gap-3" aria-labelledby="sf-window-heading">
           <h3 id="sf-window-heading" className="text-sm font-medium">
-            5. Window
+            6. Window
           </h3>
           <div className="flex max-w-48 flex-col gap-2">
             <Label htmlFor="sf-lookback">Months of purchases</Label>
@@ -332,7 +386,8 @@ export function SnowflakeSourceMapping({
           <Button variant="outline" onClick={save} disabled={!connected || pending}>
             Save mapping
           </Button>
-          <Button onClick={pull} disabled={!connected || pending || mappedSites === 0}>
+          <Button onClick={pull} disabled={!connected || pending || (mappedSites === 0 && hutchensValue === NONE)}
+          >
             <DatabaseZap className="size-4" aria-hidden="true" />
             Pull purchasing data
           </Button>

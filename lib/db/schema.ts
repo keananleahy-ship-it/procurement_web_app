@@ -113,6 +113,8 @@ export const snowflakeConnection = pgTable('snowflake_connection', {
   pullOptions: jsonb('pull_options').$type<{
     excludedCategories?: string[]
     vendorMap?: Record<string, number>
+    // GOLD.HUTCHENS purchase orders, all sent to one location when enabled.
+    hutchens?: { enabled?: boolean; locationId?: number | null }
   }>(),
   lookbackMonths: integer('lookback_months').notNull().default(12),
   lastPulledAt: timestamp('last_pulled_at'),
