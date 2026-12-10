@@ -18,6 +18,19 @@ export function normalizeVendorKey(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
+// Abbreviations that name the same vendor but don't normalize together.
+// Keys and values are normalized keys; the value is the canonical vendor's key.
+const VENDOR_KEY_ALIASES: Record<string, string> = {
+  p66: 'phillips66',
+}
+
+// Identity key with known aliases folded in. Use this (not normalizeVendorKey)
+// whenever deciding whether two vendor names are the same vendor.
+export function vendorIdentityKey(name: string): string {
+  const key = normalizeVendorKey(name)
+  return VENDOR_KEY_ALIASES[key] ?? key
+}
+
 // The same normalization expressed in SQL, so lookups can run in the database
 // rather than pulling the whole vendor table into memory. Kept adjacent to
 // normalizeVendorKey above: the two must stay in step.
@@ -42,15 +55,14 @@ export async function resolveOrCreateVendor(
   rawName: string,
 ): Promise<ResolvedVendor | null> {
   const trimmed = rawName.trim()
-  const key = normalizeVendorKey(trimmed)
+  const key = vendorIdentityKey(trimmed)
   // A name made entirely of punctuation has no identity to key on.
   if (!key) return null
 
-  const [existing] = await db
-    .select({ id: vendors.id, name: vendors.name })
-    .from(vendors)
-    .where(sql`${normalizedSql(vendors.name)} = ${key}`)
-    .limit(1)
+  // The vendor table is small; matching in JS lets aliases apply.
+  const existing = (
+    await db.select({ id: vendors.id, name: vendors.name }).from(vendors).orderBy(vendors.id)
+  ).find((v) => vendorIdentityKey(v.name) === key)
 
   if (existing) return { ...existing, created: false }
 

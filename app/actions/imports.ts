@@ -14,6 +14,7 @@ import { refreshSupersededPrices } from '@/lib/price-supersede'
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { del } from '@vercel/blob'
 import { revalidatePath } from 'next/cache'
+import { vendorIdentityKey } from '@/lib/vendors-registry'
 
 export async function getImports() {
   await requireUser()
@@ -110,7 +111,7 @@ async function resolveVendorId(
   name: string,
   cache: Map<string, number>,
 ) {
-  const key = name.trim().toLowerCase()
+  const key = vendorIdentityKey(name)
   const existing = cache.get(key)
   if (existing) return existing
   const [created] = await db
@@ -207,7 +208,9 @@ export async function commitImport(importId: number): Promise<CommitResult> {
     .from(products)
 
   const vendorCache = new Map<string, number>()
-  for (const v of existingVendors) vendorCache.set(v.name.toLowerCase(), v.id)
+  for (const v of [...existingVendors].sort((a, b) => b.id - a.id)) {
+    vendorCache.set(vendorIdentityKey(v.name), v.id)
+  }
   const productCache = new Map<string, number>()
   for (const p of existingProducts) productCache.set(p.name.toLowerCase(), p.id)
   // Only SKUs owned by a single product are trusted as a match key; an
