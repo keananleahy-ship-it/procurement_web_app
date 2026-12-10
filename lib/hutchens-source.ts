@@ -11,7 +11,49 @@ export const HUTCHENS_ITEMS = `${HUTCHENS_SCHEMA}.PURCHASE_ORDERS_ITEMS`
 export const HUTCHENS_HEADER = `${HUTCHENS_SCHEMA}.PURCHASE_ORDERS_HEADER`
 export const HUTCHENS_UNIT = 'Hutchens'
 
-export type HutchensOptions = { enabled: boolean; locationId: number | null }
+// vendorNames: Hutchens numeric VENDORID -> vendor name. No vendor lookup is
+// shared with us, so names are reviewed in settings; unmapped ids stay
+// "Hutchens vendor <id>".
+export type HutchensOptions = {
+  enabled: boolean
+  locationId: number | null
+  vendorNames: Record<string, string>
+}
+
+export const MAX_HUTCHENS_VENDOR_NAMES = 500
+
+export function hutchensVendorLabel(
+  vendorId: string | null | undefined,
+  vendorNames: Record<string, string>,
+): string | null {
+  const id = vendorId?.trim()
+  if (!id) return null
+  return vendorNames[id] ?? `Hutchens vendor ${id}`
+}
+
+// "10918 = Phillips66" per line. Returns the map plus any lines it couldn't read.
+export function parseVendorNameLines(text: string): {
+  vendorNames: Record<string, string>
+  invalid: string[]
+} {
+  const vendorNames: Record<string, string> = {}
+  const invalid: string[] = []
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const m = line.match(/^(\d{1,12})\s*[=:,\t]\s*(.{1,120})$/)
+    if (m && m[2].trim()) vendorNames[m[1]] = m[2].trim()
+    else invalid.push(line)
+  }
+  return { vendorNames, invalid }
+}
+
+export function formatVendorNameLines(vendorNames: Record<string, string>): string {
+  return Object.entries(vendorNames)
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([id, name]) => `${id} = ${name}`)
+    .join('\n')
+}
 
 // Pack codes seen at the end of descriptions ("..._55"). Anything else after
 // an underscore is an equipment part number (hoses, card readers) and is left
@@ -91,7 +133,10 @@ function itemAndUnit(description: string): { item: string; unit: string | null }
 // A SKU used for more than one product (e.g. "55-GAL" on four different
 // items) can't identify a product, so it is dropped and those rows match by
 // name instead of being merged onto one product.
-export function toHutchensRows(raw: HutchensRawRow[]): {
+export function toHutchensRows(
+  raw: HutchensRawRow[],
+  vendorNames: Record<string, string> = {},
+): {
   rows: PulledRow[]
   ambiguousSkus: string[]
 } {
@@ -117,7 +162,7 @@ export function toHutchensRows(raw: HutchensRawRow[]): {
     item,
     sku: sku && !ambiguous.has(sku) ? sku : null,
     vendorPartNumber: null,
-    vendor: r.vendorId ? `Hutchens vendor ${r.vendorId}` : null,
+    vendor: hutchensVendorLabel(r.vendorId, vendorNames),
     unit,
     qty: r.qty,
     spend: r.spend,
@@ -136,5 +181,11 @@ export function normalizeHutchensOptions(
 ): HutchensOptions {
   const id = raw?.locationId
   const locationId = typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null
-  return { enabled: raw?.enabled === true && locationId !== null, locationId }
+  const vendorNames: Record<string, string> = {}
+  const entries = Object.entries(raw?.vendorNames ?? {}).slice(0, MAX_HUTCHENS_VENDOR_NAMES)
+  for (const [key, value] of entries) {
+    const name = typeof value === 'string' ? value.trim().slice(0, 120) : ''
+    if (/^\d{1,12}$/.test(key) && name) vendorNames[key] = name
+  }
+  return { enabled: raw?.enabled === true && locationId !== null, locationId, vendorNames }
 }

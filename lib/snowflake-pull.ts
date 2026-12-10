@@ -219,7 +219,10 @@ export async function runSnowflakePull(
   if (hutchensLoc) {
     try {
       const q = buildHutchensPullQuery(mapping.lookbackMonths)
-      const parsed = toHutchensRows(await querySnowflake<HutchensRawRow>(q.sql, q.binds))
+      const parsed = toHutchensRows(
+        await querySnowflake<HutchensRawRow>(q.sql, q.binds),
+        hutchens.vendorNames,
+      )
       hutchensRows = parsed.rows
       ambiguousSkus = parsed.ambiguousSkus
     } catch (err) {
