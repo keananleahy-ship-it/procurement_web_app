@@ -6,6 +6,7 @@ import { products, purchaseVolumes, volumeImportRows, volumeImports } from '@/li
 import {
   type MatchIndex,
   buildMatchIndex,
+  canonicalSku,
   normalizeName,
   normalizeSku,
   resolveExactIdentity,
@@ -293,7 +294,7 @@ export async function ensureProductsForImport(
           .values({
             userId,
             name,
-            sku: r.sku?.trim() || null,
+            sku: canonicalSku(r.sku),
             baseUnit: r.baseUnit?.trim() || null,
             unit: r.baseUnit?.trim() || null,
             brand: attrs.brand,

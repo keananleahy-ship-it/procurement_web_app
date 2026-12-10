@@ -5,6 +5,7 @@
 // Kept free of server-only imports so the SQL and parsing can be unit-checked.
 
 import { type PulledRow, normalizeName } from '@/lib/snowflake-source'
+import { canonicalSku } from '@/lib/volume-match'
 
 export const HUTCHENS_SCHEMA = 'GOLD.HUTCHENS'
 export const HUTCHENS_ITEMS = `${HUTCHENS_SCHEMA}.PURCHASE_ORDERS_ITEMS`
@@ -143,7 +144,7 @@ export function toHutchensRows(
   const parsed = raw.flatMap((r) => {
     const description = r.description?.trim()
     if (!description) return []
-    return [{ r, ...itemAndUnit(description), sku: r.sku?.trim() || null }]
+    return [{ r, ...itemAndUnit(description), sku: canonicalSku(r.sku) }]
   })
   const namesBySku = new Map<string, Set<string>>()
   for (const p of parsed) {

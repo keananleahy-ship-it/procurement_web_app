@@ -8,6 +8,7 @@ import {
   scaleUnitShares,
 } from '@/lib/unit-breakdown'
 import { type HutchensOptions, normalizeHutchensOptions } from '@/lib/hutchens-source'
+import { canonicalSku } from '@/lib/volume-match'
 
 export const SOURCE_FIELDS = [
   { key: 'site', label: 'Warehouse / site', required: true },
@@ -454,7 +455,7 @@ export function toStagedVolume(row: PulledRow, lookbackMonths: number): StagedVo
       : null
   return {
     itemName,
-    sku: row.sku?.trim() || null,
+    sku: canonicalSku(row.sku),
     baseUnit: row.unit?.trim() || null,
     annualVolume: ((qty * 12) / lookbackMonths).toFixed(2),
     baselineUnitCost: unitCost !== null ? unitCost.toFixed(4) : null,

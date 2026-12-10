@@ -25,10 +25,27 @@ export type VolumeMatchResult = {
   matchScore: number | null
 }
 
-// SKUs vary in punctuation/spacing/case between systems (e.g. "TK-68 205L" vs
-// "tk68205l"), so compare on an alphanumeric-only, lowercased form.
+// The single STORED format for a vendor code, applied wherever a code enters
+// the app (price sheets, volume files, Snowflake, Hutchens) so the same item
+// reads identically in every location: trimmed, whitespace collapsed,
+// uppercase, and all-digit codes without leading zeros. Sources disagree on
+// zero padding (the Phillips66 sheet and Hutchens send "01082329"; P66,
+// Kendall and Snowflake send "1082329"), and Excel strips the zeros anyway, so
+// the unpadded form is the only one every source can reproduce. Punctuation in
+// alphanumeric codes (e.g. "TK-68") is kept for display; normalizeSku ignores it.
+export function canonicalSku(s: string | null | undefined): string | null {
+  const t = s?.trim().replace(/\s+/g, ' ').toUpperCase()
+  if (!t) return null
+  return /^[0-9]+$/.test(t) ? t.replace(/^0+(?=.)/, '') : t
+}
+
+// SKUs vary in punctuation/spacing/case/zero padding between systems (e.g.
+// "TK-68 205L" vs "tk68205l", "01082329" vs "1082329"), so compare on an
+// alphanumeric-only, lowercased form with leading zeros dropped from all-digit
+// codes. Crosswalk codeKeys and every SKU lookup use this key.
 export function normalizeSku(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const n = s.toLowerCase().replace(/[^a-z0-9]/g, '')
+  return /^[0-9]+$/.test(n) ? n.replace(/^0+(?=.)/, '') : n
 }
 
 // Identity key for a NO-CODE row: the item name is its only identity, so
