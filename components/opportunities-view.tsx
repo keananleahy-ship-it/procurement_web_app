@@ -4,6 +4,7 @@ import { Fragment, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { PriceAgeBadge } from '@/components/price-age-badge'
 import { formatCurrency, formatNumber } from '@/lib/format'
 import { TRAITS } from '@/lib/traits'
 import { cn } from '@/lib/utils'
@@ -261,6 +262,7 @@ function OfferCell({ offer, unit }: { offer: OpportunityOffer | null; unit: stri
         {offer.vendorName}
         {offer.locationName ? ` · ${offer.locationName}` : ''}
       </span>
+      <PriceAgeBadge effectiveDate={offer.effectiveDate} className="mt-1" />
     </div>
   )
 }
@@ -392,7 +394,12 @@ function OfferList({ row }: { row: Row }) {
                 {o.productName}
                 {own && <Badge variant="secondary" className="ml-2">Purchased item</Badge>}
               </td>
-              <td className="py-1 pr-3">{o.vendorName}</td>
+              <td className="py-1 pr-3">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  {o.vendorName}
+                  <PriceAgeBadge effectiveDate={o.effectiveDate} />
+                </span>
+              </td>
               <td className={cn('py-1 pr-3', o.locationId === row.locationId && 'font-medium')}>
                       {o.locationName ?? 'All regions'}
               </td>

@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { createPrice, deletePrice } from '@/app/actions/prices'
+import { PriceAgeBadge } from '@/components/price-age-badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -33,7 +34,8 @@ import { Plus, Trash2, Tags, Search } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { DataPagination } from '@/components/data-pagination'
 import { EmptyState } from '@/components/empty-state'
-import { formatCurrency, formatDate } from '@/lib/format'
+import { formatCurrency, formatDate, formatNumber } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { useCanEdit } from '@/components/role-provider'
 
 type Option = { id: number; name: string }
@@ -49,6 +51,8 @@ type PriceRecord = {
   minOrderQty: number
   currency: string
   effectiveDate: string | null
+  // set when a newer quote from the same vendor replaced this one
+  supersededAt: string | null
 }
 
 const FREIGHT_LABELS: Record<string, string> = {
@@ -79,18 +83,27 @@ export function PricesView({
 
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const [showReplaced, setShowReplaced] = useState(false)
   const PAGE_SIZE = 50
+
+  const replacedCount = useMemo(
+    () => prices.filter((p) => p.supersededAt !== null).length,
+    [prices],
+  )
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return prices
-    return prices.filter(
+    const visible = showReplaced
+      ? prices
+      : prices.filter((p) => p.supersededAt === null)
+    if (!q) return visible
+    return visible.filter(
       (p) =>
         p.productName.toLowerCase().includes(q) ||
         p.vendorName.toLowerCase().includes(q) ||
         (p.locationName ?? '').toLowerCase().includes(q),
     )
-  }, [prices, query])
+  }, [prices, query, showReplaced])
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
@@ -349,6 +362,20 @@ export function PricesView({
                 className="pl-9"
               />
             </div>
+            {replacedCount > 0 && (
+              <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={showReplaced}
+                  onChange={(e) => {
+                    setShowReplaced(e.target.checked)
+                    setPage(1)
+                  }}
+                  className="size-4 accent-primary"
+                />
+                Show {formatNumber(replacedCount)} replaced quotes
+              </label>
+            )}
           </div>
           <Table>
             <TableHeader>
@@ -366,7 +393,10 @@ export function PricesView({
             </TableHeader>
             <TableBody>
               {paged.map((p) => (
-                <TableRow key={p.id}>
+                <TableRow
+                  key={p.id}
+                  className={cn(p.supersededAt !== null && 'opacity-60')}
+                >
                   <TableCell className="font-medium text-foreground">
                     {p.productName}
                   </TableCell>
@@ -399,7 +429,16 @@ export function PricesView({
                     {p.minOrderQty}
                   </TableCell>
                   <TableCell className="tabular-nums text-muted-foreground">
-                    {formatDate(p.effectiveDate)}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {formatDate(p.effectiveDate)}
+                      {p.supersededAt !== null ? (
+                        <Badge variant="secondary" className="font-normal">
+                          Replaced
+                        </Badge>
+                      ) : (
+                        <PriceAgeBadge effectiveDate={p.effectiveDate} />
+                      )}
+                    </div>
                   </TableCell>
                   {canEdit && (
                     <TableCell>

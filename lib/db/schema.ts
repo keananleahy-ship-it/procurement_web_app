@@ -409,6 +409,12 @@ export const vendorPrices = pgTable('vendor_prices', {
   effectiveDate: date('effectiveDate'),
   // Provenance: the file import this price came from, if any.
   importId: integer('importId'),
+  // Set when the same vendor later quotes the same product with a newer
+  // effective date, at this location or network-wide. Replaced quotes are
+  // kept for history but excluded from comparisons. Recomputed by
+  // refreshSupersededPrices(), so deleting the newer quote restores this one.
+  supersededAt: timestamp('supersededAt'),
+  supersededByPriceId: integer('supersededByPriceId'),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
 })
 

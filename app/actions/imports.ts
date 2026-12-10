@@ -10,6 +10,7 @@ import {
 } from '@/lib/db/schema'
 import { requireUser, requireEditor } from '@/lib/roles'
 import { canonicalSku, normalizeSku } from '@/lib/volume-match'
+import { refreshSupersededPrices } from '@/lib/price-supersede'
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { del } from '@vercel/blob'
 import { revalidatePath } from 'next/cache'
@@ -175,6 +176,8 @@ async function resolveProductId(
 export type CommitResult = {
   committed: number
   skipped: number
+  // older quotes from the same vendor that this import replaced
+  replaced: number
 }
 
 export async function commitImport(importId: number): Promise<CommitResult> {
@@ -268,8 +271,10 @@ export async function commitImport(importId: number): Promise<CommitResult> {
     })
     .where(eq(imports.id, importId))
 
+  const { replaced } = await refreshSupersededPrices()
+
   revalidatePath('/imports')
   revalidatePath('/prices')
   revalidatePath('/')
-  return { committed, skipped }
+  return { committed, skipped, replaced }
 }

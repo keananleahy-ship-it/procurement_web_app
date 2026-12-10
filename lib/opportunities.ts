@@ -29,6 +29,7 @@ export type OpportunityOffer = {
   unit: string | null
   pricePerBaseUnit: number
   freightIncomplete: boolean
+  effectiveDate: string | null
 }
 
 export type OpportunityGroup = {
@@ -85,6 +86,7 @@ function toOffer(o: Awaited<ReturnType<typeof getAllRows>>[number] & {
     unit: o.unit,
     pricePerBaseUnit: o.comparablePricePerBaseUnit,
     freightIncomplete: o.freightIncomplete,
+    effectiveDate: o.effectiveDate,
   }
 }
 

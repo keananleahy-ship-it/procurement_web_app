@@ -36,6 +36,9 @@ export default async function PricesPage() {
             .toISOString()
             .slice(0, 10)
         : null),
+    supersededAt: p.supersededAt
+      ? new Date(p.supersededAt as unknown as string).toISOString()
+      : null,
   }))
 
   return (
