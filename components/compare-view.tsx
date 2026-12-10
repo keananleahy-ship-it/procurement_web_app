@@ -112,7 +112,7 @@ export function CompareView({
     const counts = new Map<PackFamilyId, number>()
     for (const c of comparisons) {
       for (const o of c.offers) {
-        const f = packFamily(o.packSize, o.baseUnit)
+        const f = packFamily(o.packSize, o.baseUnit, { name: o.productName, packageType: o.packageType })
         counts.set(f, (counts.get(f) ?? 0) + 1)
       }
     }
@@ -166,7 +166,7 @@ export function CompareView({
       const offers = c.offers.filter(
         (o) =>
           (families.size === 0 ||
-            families.has(packFamily(o.packSize, o.baseUnit))) &&
+            families.has(packFamily(o.packSize, o.baseUnit, { name: o.productName, packageType: o.packageType }))) &&
           (vendors.size === 0 || vendors.has(o.vendorId)),
       )
       if (offers.length === 0) continue

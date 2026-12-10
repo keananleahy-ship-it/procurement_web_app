@@ -102,7 +102,7 @@ export function computeEquivalentSavings(
   const credible = credibleOfferPrices(group.offers)
   const bestByFamily = new Map<PackFamilyId, PriceRow>()
   for (const o of credible) {
-    const fam = packFamily(o.packSize, o.baseUnit)
+    const fam = packFamily(o.packSize, o.baseUnit, { name: o.productName, packageType: o.packageType })
     const cur = bestByFamily.get(fam)
     if (!cur || o.comparablePricePerBaseUnit < cur.comparablePricePerBaseUnit) {
       bestByFamily.set(fam, o)
@@ -118,7 +118,7 @@ export function computeEquivalentSavings(
   ): PriceRow | undefined => {
     let best: PriceRow | undefined
     for (const o of credible) {
-      if (packFamily(o.packSize, o.baseUnit) !== fam) continue
+      if (packFamily(o.packSize, o.baseUnit, { name: o.productName, packageType: o.packageType }) !== fam) continue
       if (
         sourcing === 'within-site' &&
         o.locationId !== null &&
@@ -185,7 +185,7 @@ export function computeEquivalentSavings(
     if (currentOffer) {
       presentUnitCost = currentOffer.comparablePricePerBaseUnit
       presentBasis = 'current-quote'
-      packFam = packFamily(currentOffer.packSize, currentOffer.baseUnit)
+      packFam = packFamily(currentOffer.packSize, currentOffer.baseUnit, { name: currentOffer.productName, packageType: currentOffer.packageType })
     } else if (paidCost !== null) {
       presentUnitCost = paidCost
       presentBasis = 'paid-cost'
@@ -194,7 +194,7 @@ export function computeEquivalentSavings(
       // offer for it, else treat as bulk (the dominant purchased family).
       const anyOffer = group.offers.find((o) => o.productId === productId)
       packFam = anyOffer
-        ? packFamily(anyOffer.packSize, anyOffer.baseUnit)
+        ? packFamily(anyOffer.packSize, anyOffer.baseUnit, { name: anyOffer.productName, packageType: anyOffer.packageType })
         : 'bulk'
     } else {
       unpricedVolume += vol

@@ -456,7 +456,7 @@ export async function getSavingsAnalyses(
         o.comparablePricePerBaseUnit < m.comparablePricePerBaseUnit ? o : m,
       )
       const bestUnitCost = bestOffer.comparablePricePerBaseUnit
-      const fam = packFamily(bestOffer.packSize, bestOffer.baseUnit)
+      const fam = packFamily(bestOffer.packSize, bestOffer.baseUnit, { name: bestOffer.productName, packageType: bestOffer.packageType })
       const bestSourceName =
         bestOffer.locationId !== null
           ? (volumes.locationNames.get(bestOffer.locationId) ??
@@ -597,7 +597,7 @@ export async function getSavingsAnalyses(
       { cheapestPerUnit: number; cheapestLabel: string; offerCount: number }
     >()
     for (const o of comparableOffers) {
-      const fam = packFamily(o.packSize, o.baseUnit)
+      const fam = packFamily(o.packSize, o.baseUnit, { name: o.productName, packageType: o.packageType })
       const cur = familyMap.get(fam)
       const label = offerLabel(o.vendorName, o.productName)
       if (!cur) {
@@ -627,7 +627,7 @@ export async function getSavingsAnalyses(
       Map<number | null, FamLocOffer>
     >()
     for (const o of comparableOffers) {
-      const fam = packFamily(o.packSize, o.baseUnit)
+      const fam = packFamily(o.packSize, o.baseUnit, { name: o.productName, packageType: o.packageType })
       const byLoc = familyByLoc.get(fam) ?? new Map<number | null, FamLocOffer>()
       const cur = byLoc.get(o.locationId)
       const label = offerLabel(o.vendorName, o.productName)
@@ -677,7 +677,7 @@ export async function getSavingsAnalyses(
     for (const o of comparableOffers) {
       const plk = productLineKey(o.productName)
       if (!plk) continue
-      const fam = packFamily(o.packSize, o.baseUnit)
+      const fam = packFamily(o.packSize, o.baseUnit, { name: o.productName, packageType: o.packageType })
       const famMap =
         lineFamilyByLoc.get(plk) ??
         new Map<PackFamilyId, Map<number | null, FamLocOffer>>()
@@ -803,7 +803,7 @@ export async function getSavingsAnalyses(
     const productFamily = new Map<number, PackFamilyId>()
     for (const o of rawGroup.offers) {
       if (o.productId !== null && !productFamily.has(o.productId)) {
-        productFamily.set(o.productId, packFamily(o.packSize, o.baseUnit))
+        productFamily.set(o.productId, packFamily(o.packSize, o.baseUnit, { name: o.productName, packageType: o.packageType }))
       }
     }
     type ProdAgg = {

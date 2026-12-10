@@ -108,8 +108,12 @@ export function OpportunitiesView({ data }: { data: OpportunitiesData }) {
       locations: uniq(data.purchases.map((p) => p.locationName)),
       categories: uniq(data.purchases.map((p) => p.category)),
       packs: [
-        ...uniq(data.purchases.map((p) => p.packageType)),
-        ...(data.purchases.some((p) => !p.packageType) ? [NO_PACK] : []),
+        ...data.packFamilyOrder.filter((label) =>
+          data.purchases.some((p) => p.packFamily === label),
+        ),
+        ...(data.purchases.some((p) => p.packFamily === NO_PACK)
+          ? [NO_PACK]
+          : []),
       ],
       suppliers: uniq(
         Object.values(data.groups).flatMap((g) =>
@@ -126,7 +130,7 @@ export function OpportunitiesView({ data }: { data: OpportunitiesData }) {
       if (region !== ALL && p.region !== region) continue
       if (location !== ALL && p.locationName !== location) continue
       if (category !== ALL && p.category !== category) continue
-      if (pack !== ALL && (p.packageType ?? NO_PACK) !== pack) continue
+      if (pack !== ALL && p.packFamily !== pack) continue
       if (!p.groupKey) {
         needs.push(p)
         continue
