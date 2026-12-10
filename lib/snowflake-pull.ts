@@ -30,6 +30,12 @@ import {
   validateColumnMap,
 } from '@/lib/snowflake-source'
 import {
+  type HutchensRawRow,
+  HUTCHENS_SCHEMA,
+  buildHutchensPullQuery,
+  toHutchensRows,
+} from '@/lib/hutchens-source'
+import {
   type MatchIndex,
   type VolumeMatchResult,
   buildMatchIndex,
@@ -182,11 +188,16 @@ export async function runSnowflakePull(
     return { ok: false, message: 'Save a source mapping first.' }
   }
   const rollupIds = rollupLocationIds(mapping.siteRollup)
-  if (rollupIds.length === 0) {
+  const hutchens = mapping.pullOptions.hutchens
+  const hutchensLoc = hutchens.enabled ? hutchens.locationId : null
+  if (rollupIds.length === 0 && !hutchensLoc) {
     return { ok: false, message: 'Roll at least one warehouse up to a location.' }
   }
+  const pullLocationIds = [...new Set([...rollupIds, ...(hutchensLoc ? [hutchensLoc] : [])])]
 
   let pulled: PulledRow[]
+  let hutchensRows: PulledRow[] = []
+  let ambiguousSkus: string[] = []
   try {
     const table = parseTableName(mapping.sourceTable)
     const problem = validateColumnMap(
@@ -205,10 +216,24 @@ export async function runSnowflakePull(
     return { ok: false, message: errorMessage(err, 'Snowflake query failed.') }
   }
 
+  if (hutchensLoc) {
+    try {
+      const q = buildHutchensPullQuery(mapping.lookbackMonths)
+      const parsed = toHutchensRows(await querySnowflake<HutchensRawRow>(q.sql, q.binds))
+      hutchensRows = parsed.rows
+      ambiguousSkus = parsed.ambiguousSkus
+    } catch (err) {
+      return {
+        ok: false,
+        message: `Hutchens (${HUTCHENS_SCHEMA}): ${errorMessage(err, 'Snowflake query failed.')}`,
+      }
+    }
+  }
+
   const locRows = await db
     .select({ id: locations.id, name: locations.name })
     .from(locations)
-    .where(inArray(locations.id, rollupIds))
+    .where(inArray(locations.id, pullLocationIds))
   const locName = new Map(locRows.map((l) => [l.id, l.name]))
 
   const [prods, priced] = await Promise.all([
@@ -246,7 +271,7 @@ export async function runSnowflakePull(
     .from(volumeImports)
     .where(
       and(
-        inArray(volumeImports.locationId, rollupIds),
+        inArray(volumeImports.locationId, pullLocationIds),
         eq(volumeImports.fileType, 'snowflake'),
         inArray(volumeImports.status, ['pending', 'committed']),
       ),
@@ -339,6 +364,19 @@ export async function runSnowflakePull(
     list.push(row)
     byLocation.set(target, list)
   }
+  const viewLocations = new Set(byLocation.keys())
+  if (hutchensLoc && locName.has(hutchensLoc) && hutchensRows.length > 0) {
+    byLocation.set(hutchensLoc, [...(byLocation.get(hutchensLoc) ?? []), ...hutchensRows])
+  }
+  const sourceLabel = (locationId: number) => {
+    const fromHutchens = locationId === hutchensLoc && hutchensRows.length > 0
+    if (!fromHutchens) return table
+    return viewLocations.has(locationId) ? `${table} + ${HUTCHENS_SCHEMA}` : HUTCHENS_SCHEMA
+  }
+  const ambiguousNote = (locationId: number) =>
+    locationId === hutchensLoc && ambiguousSkus.length > 0
+      ? ` ${ambiguousSkus.length} Hutchens SKU${ambiguousSkus.length === 1 ? ' is' : 's are'} shared by different products and were matched by name instead.`
+      : ''
 
   const imports: PullSummary[] = []
   const skipped: string[] = []
@@ -394,13 +432,13 @@ export async function runSnowflakePull(
       .values({
         userId: admin.id,
         locationId,
-        fileName: `Snowflake · ${table}`,
+        fileName: `Snowflake · ${sourceLabel(locationId)}`,
         blobPathname: '',
         fileType: 'snowflake',
         defaultPeriod: period,
         status: 'pending',
         rowCount: staged.length,
-        note: `${lines.toLocaleString()} purchase lines from ${coverage}, last ${mapping.lookbackMonths} months${mapping.lookbackMonths === 12 ? '' : ', annualized'}.`,
+        note: `${lines.toLocaleString()} purchase lines from ${coverage}, last ${mapping.lookbackMonths} months${mapping.lookbackMonths === 12 ? '' : ', annualized'}.${ambiguousNote(locationId)}`,
       })
       .returning({ id: volumeImports.id })
 

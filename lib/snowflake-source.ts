@@ -7,6 +7,7 @@ import {
   mergeUnitShares,
   scaleUnitShares,
 } from '@/lib/unit-breakdown'
+import { type HutchensOptions, normalizeHutchensOptions } from '@/lib/hutchens-source'
 
 export const SOURCE_FIELDS = [
   { key: 'site', label: 'Warehouse / site', required: true },
@@ -215,10 +216,17 @@ export function mergeSiteVariants(
 export type PullOptions = {
   excludedCategories: string[]
   vendorMap: Record<string, number>
+  hutchens: HutchensOptions
 }
 
-export function normalizePullOptions(raw: Partial<PullOptions> | null | undefined): PullOptions {
+export function normalizePullOptions(
+  raw:
+    | (Partial<Omit<PullOptions, 'hutchens'>> & { hutchens?: Partial<HutchensOptions> | null })
+    | null
+    | undefined,
+): PullOptions {
   return {
+    hutchens: normalizeHutchensOptions(raw?.hutchens),
     excludedCategories: [...new Set((raw?.excludedCategories ?? []).map(normalizeName))].filter(
       Boolean,
     ),

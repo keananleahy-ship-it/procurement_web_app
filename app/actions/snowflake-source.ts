@@ -212,8 +212,18 @@ const mappingSchema = z.object({
     .object({
       excludedCategories: z.array(z.string().max(200)).max(200).default([]),
       vendorMap: z.record(z.string().max(300), z.number().int().positive()).default({}),
+      hutchens: z
+        .object({
+          enabled: z.boolean(),
+          locationId: z.number().int().positive().nullable(),
+        })
+        .default({ enabled: false, locationId: null }),
     })
-    .default({ excludedCategories: [], vendorMap: {} }),
+    .default({
+      excludedCategories: [],
+      vendorMap: {},
+      hutchens: { enabled: false, locationId: null },
+    }),
   lookbackMonths: z.number().int().min(1).max(36),
 })
 
@@ -239,7 +249,16 @@ export async function saveSourceMapping(
     return { ok: false, message: errorMessage(err, 'Could not verify the view.') }
   }
 
-  const locIds = rollupLocationIds(siteRollup)
+  const hutchens = parsed.data.pullOptions.hutchens
+  if (hutchens.enabled && !hutchens.locationId) {
+    return { ok: false, message: 'Choose the location Hutchens data goes to.' }
+  }
+  const locIds = [
+    ...new Set([
+      ...rollupLocationIds(siteRollup),
+      ...(hutchens.enabled && hutchens.locationId ? [hutchens.locationId] : []),
+    ]),
+  ]
   if (locIds.length > 0) {
     const found = await db
       .select({ id: locations.id })
