@@ -9,6 +9,7 @@ import {
   vendorPrices,
 } from '@/lib/db/schema'
 import { requireUser, requireEditor } from '@/lib/roles'
+import { canonicalSku, normalizeSku } from '@/lib/volume-match'
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { del } from '@vercel/blob'
 import { revalidatePath } from 'next/cache'
@@ -131,12 +132,13 @@ async function resolveProductId(
   skuCache: Map<string, number>,
 ) {
   const key = name.trim().toLowerCase()
-  const cleanSku = sku?.trim() || null
+  const cleanSku = canonicalSku(sku)
+  const skuKey = cleanSku ? normalizeSku(cleanSku) : ''
   // Vendors rename lines between price lists (e.g. "QS FS 0W20 BULK A03Q" ->
   // "QS FS 0W20_BULK_A03Q"), so a SKU owned by exactly one product wins over
   // the name. Without this, each new list forks a duplicate product that has
   // no volumes or traits and never reaches savings opportunities.
-  const skuMatch = cleanSku ? skuCache.get(cleanSku.toLowerCase()) : undefined
+  const skuMatch = skuKey ? skuCache.get(skuKey) : undefined
   if (skuMatch !== undefined) return skuMatch
   const existing = cache.get(key)
   if (existing) {
@@ -164,8 +166,8 @@ async function resolveProductId(
     })
     .returning({ id: products.id })
   cache.set(key, created.id)
-  if (cleanSku && !skuCache.has(cleanSku.toLowerCase())) {
-    skuCache.set(cleanSku.toLowerCase(), created.id)
+  if (skuKey && !skuCache.has(skuKey)) {
+    skuCache.set(skuKey, created.id)
   }
   return created.id
 }
@@ -209,7 +211,7 @@ export async function commitImport(importId: number): Promise<CommitResult> {
   // ambiguous SKU falls back to name matching rather than guessing.
   const skuOwners = new Map<string, number[]>()
   for (const p of existingProducts) {
-    const sku = p.sku?.trim().toLowerCase()
+    const sku = p.sku?.trim() ? normalizeSku(p.sku) : ''
     if (!sku) continue
     skuOwners.set(sku, [...(skuOwners.get(sku) ?? []), p.id])
   }

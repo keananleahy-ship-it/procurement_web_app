@@ -11,7 +11,7 @@ import {
   locations,
 } from '@/lib/db/schema'
 import { extractVolumeRows } from '@/lib/extract'
-import { buildMatchIndex, resolveMatch } from '@/lib/volume-match'
+import { buildMatchIndex, canonicalSku, resolveMatch } from '@/lib/volume-match'
 
 // Purchase-history sheets can be large; mirror the price-import budget so big
 // files don't get killed mid-extraction.
@@ -226,7 +226,7 @@ export async function POST(req: NextRequest) {
           userId,
           volumeImportId,
           itemName: r.itemName.trim(),
-          sku: r.sku?.trim() || null,
+          sku: canonicalSku(r.sku),
           annualVolume: toNumericString(r.annualQuantity, 2),
           baseUnit: r.baseUnit?.trim() || null,
           baselineUnitCost: toNumericString(r.avgUnitCost, 4),

@@ -6,6 +6,7 @@ import { db } from '@/lib/db'
 import { imports, importRows } from '@/lib/db/schema'
 import { extractPriceRows, type ExtractedRow } from '@/lib/extract'
 import { isPerBaseUnitPrice } from '@/lib/uom'
+import { canonicalSku } from '@/lib/volume-match'
 
 // Large price lists (500+ rows) chunk into many sequential-ish AI extraction
 // waves; 700 rows measured ~110s for extraction alone, and the route also
@@ -233,7 +234,7 @@ export async function POST(req: NextRequest) {
         importId,
         productName: r.productName.trim(),
         vendorName: r.vendorName?.trim() || defaultVendorName,
-        sku: r.sku?.trim() || null,
+        sku: canonicalSku(r.sku),
         unit,
         packSize:
           r.packSize && r.packSize > 0 ? String(r.packSize) : '1',
