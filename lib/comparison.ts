@@ -59,6 +59,7 @@ export type PriceRow = {
   effectiveBasis: 'fob' | 'delivered'
   landedUnitCost: number
   packSize: number
+  packageType: string | null
   baseUnit: string | null
   // offer's base unit differs from its group's and can't be ranked
   unitMismatch: boolean
@@ -138,11 +139,15 @@ type TraitSource = {
   brand: string | null
   packSize: string | number | null
   baseUnit: string | null
+  productName?: string | null
+  packageType?: string | null
 }
 
 export function traitsOf(p: TraitSource): ProductTraits {
   const size = p.packSize == null ? null : Number(p.packSize)
   return {
+    name: p.productName ?? null,
+    packageType: p.packageType ?? null,
     category: p.category,
     viscosity: p.viscosity,
     formulation: p.subcategory,
@@ -194,6 +199,7 @@ async function loadAllRows(): Promise<
       performanceSpec: products.performanceSpec,
       unit: products.unit,
       packSize: products.packSize,
+      packageType: products.packageType,
       baseUnit: products.baseUnit,
       matchStatus: products.matchStatus,
       vendorName: vendors.name,
@@ -271,6 +277,7 @@ async function loadAllRows(): Promise<
           effectiveBasis,
           landedUnitCost,
           packSize,
+          packageType: r.packageType ?? null,
           baseUnit: r.baseUnit ?? r.unit ?? null,
           unitMismatch: false,
           comparable: true,
@@ -346,6 +353,7 @@ async function loadVolumeMapsUncached(
       performanceSpec: products.performanceSpec,
       brand: products.brand,
       packSize: products.packSize,
+      packageType: products.packageType,
       productBaseUnit: products.baseUnit,
     })
     .from(purchaseVolumes)

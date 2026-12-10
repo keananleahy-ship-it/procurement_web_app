@@ -29,6 +29,9 @@ export type ProductTraits = {
   brand: string | null
   packSize: number | null
   baseUnit: string | null
+  // used only to tell a 6 gal bag-in-box from a 6x1 gal case
+  name?: string | null
+  packageType?: string | null
 }
 
 export type TraitDef = {
@@ -274,15 +277,27 @@ function formulationClose(f: string): string {
   }
 }
 
+function packFamilyOf(t: ProductTraits) {
+  return packFamily(t.packSize ?? 1, t.baseUnit, {
+    name: t.name,
+    packageType: t.packageType,
+  })
+}
+
+// Small packs (under a 5 gal pail) and the 6 gal bag-in-box each count as one
+// size, even at the exact level, so 12x1qt and 4x1gal compare head to head.
 function packExact(t: ProductTraits): string | null {
   if (t.packSize == null) return null
+  const id = packFamilyOf(t)
+  if (id === 'cases' || id === 'bib')
+    return PACK_FAMILIES.find((f) => f.id === id)?.label ?? id
   const size = Math.round(t.packSize * 100) / 100
   return `${size} ${t.baseUnit ?? ''}`.trim()
 }
 
 function packClose(t: ProductTraits): string | null {
   if (t.packSize == null) return null
-  const id = packFamily(t.packSize, t.baseUnit)
+  const id = packFamilyOf(t)
   return PACK_FAMILIES.find((f) => f.id === id)?.label ?? id
 }
 

@@ -17,6 +17,7 @@ export type PackFamilyId =
   | 'bulk'
   | 'cases'
   | 'pails'
+  | 'bib'
   | 'kegs'
   | 'drums'
   | 'totes'
@@ -32,8 +33,13 @@ export const PACK_FAMILIES: {
     label: 'Bulk / Single',
     description: 'Sold as a single unit (pack size 1)',
   },
-  { id: 'cases', label: 'Cases', description: 'Liquid · 4 gal and under' },
-  { id: 'pails', label: 'Pails', description: 'Liquid · ~5–6 gal' },
+  {
+    id: 'cases',
+    label: 'Small packs',
+    description: 'Liquid · under 5 gal (cases, jugs, quarts) — all comparable',
+  },
+  { id: 'pails', label: 'Pails', description: 'Liquid · 5 gal / 20 L' },
+  { id: 'bib', label: 'Bag-in-box', description: 'Liquid · 6 gal bag-in-box' },
   { id: 'kegs', label: 'Kegs', description: 'Liquid · ~15 gal' },
   { id: 'drums', label: 'Drums', description: 'Liquid · ~55 gal' },
   { id: 'totes', label: 'Totes', description: 'Liquid · ~275 gal (IBC)' },
@@ -44,38 +50,80 @@ export const PACK_FAMILIES: {
   },
 ]
 
-const VOLUME_UNITS = new Set([
-  'gal',
-  'gals',
-  'gallon',
-  'gallons',
-  'usg',
-  'us gal',
-  'us gallon',
-  'us gallons',
-])
+// Liquid base units and how many US gallons one of them holds, so quart and
+// litre packs can be sized against the 5 gal pail boundary.
+const GALLONS_PER_UNIT: Record<string, number> = {
+  gal: 1,
+  gals: 1,
+  gallon: 1,
+  gallons: 1,
+  usg: 1,
+  ugl: 1,
+  'us gal': 1,
+  'us gallon': 1,
+  'us gallons': 1,
+  qt: 0.25,
+  qts: 0.25,
+  quart: 0.25,
+  quarts: 0.25,
+  l: 1 / 3.78541,
+  ltr: 1 / 3.78541,
+  liter: 1 / 3.78541,
+  litre: 1 / 3.78541,
+  liters: 1 / 3.78541,
+  litres: 1 / 3.78541,
+}
 
-function isVolumeUnit(unit: string | null | undefined): boolean {
-  if (!unit) return false
-  return VOLUME_UNITS.has(unit.trim().toLowerCase())
+function gallonsPerUnit(unit: string | null | undefined): number | null {
+  if (!unit) return null
+  return GALLONS_PER_UNIT[unit.trim().toLowerCase()] ?? null
+}
+
+// Bag-in-box markers seen in vendor descriptions: "1/6B", "1/6 BIB", P66
+// PetroPak, Sunoco Epack, Citgo "6G".
+const BIB_PATTERN =
+  /(\b1\s*\/\s*6\s*B(IB)?\b|\bBIB\b|bag[\s-]*in[\s-]*(a[\s-]*)?box|petro\s*pak|\be-?pac?k\b|\b6\s*G\b)/i
+// A case of several smaller containers: "6/1", "3/2G", "6x1ugl", "6*1ugl".
+// The first number is the container count (2-24) and the second is under 5,
+// so viscosity grades (15/40) and mixes (50/50) don't match.
+const MULTI_CONTAINER_PATTERN =
+  /(^|[^\d.])([2-9]|1\d|2[0-4])\s*[/x*]\s*[1-4](\.\d+)?\s*(g|gal|ugl|usg)?(?![\d.])/i
+
+export type PackHint = {
+  name?: string | null
+  packageType?: string | null
 }
 
 // Classify a single offer into a pack family. Boundaries are set slightly wide
-// so unit-conversion duplicates (e.g. 4.2268 USG = 16 L, 54.95 USG = 55 gal)
-// land with their nominal container size.
+// so unit-conversion duplicates (e.g. 5.2834 USG = 20 L, 54.95 USG = 55 gal)
+// land with their nominal container size. Everything under a 5 gal pail is one
+// comparable "small pack" family; the 6 gal bag-in-box stays its own family.
 export function packFamily(
   packSize: number,
   baseUnit: string | null | undefined,
+  hint?: PackHint,
 ): PackFamilyId {
   if (packSize === 1) return 'bulk'
-  if (isVolumeUnit(baseUnit)) {
-    if (packSize <= 4.5) return 'cases'
-    if (packSize <= 7) return 'pails'
-    if (packSize <= 30) return 'kegs'
-    if (packSize <= 120) return 'drums'
-    return 'totes'
+  const perUnit = gallonsPerUnit(baseUnit)
+  if (perUnit === null) return 'other'
+  const gallons = packSize * perUnit
+  if (gallons < 4.9) return 'cases'
+  if (gallons <= 5.6) return 'pails'
+  if (gallons <= 7) {
+    const name = hint?.name ?? ''
+    const packageType = hint?.packageType ?? ''
+    if (BIB_PATTERN.test(name) || /petro\s*pak/i.test(packageType)) return 'bib'
+    if (MULTI_CONTAINER_PATTERN.test(name) || /^case$/i.test(packageType.trim()))
+      return 'cases'
+    return 'bib'
   }
-  return 'other'
+  if (gallons <= 30) return 'kegs'
+  if (gallons <= 120) return 'drums'
+  return 'totes'
+}
+
+export function packFamilyLabel(id: PackFamilyId): string {
+  return PACK_FAMILIES.find((f) => f.id === id)?.label ?? id
 }
 
 // Words that describe the CONTAINER/packaging rather than the product itself.

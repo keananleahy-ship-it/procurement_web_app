@@ -3,6 +3,7 @@ import 'server-only'
 import { db } from '@/lib/db'
 import { locations, products, purchaseVolumes } from '@/lib/db/schema'
 import { getAllRows, rankOffers, traitsOf } from '@/lib/comparison'
+import { packFamily, packFamilyLabel, PACK_FAMILIES } from '@/lib/pack-family'
 import {
   comparisonKey,
   groupLabel,
@@ -44,6 +45,8 @@ export type Purchase = {
   productName: string
   category: string | null
   packageType: string | null
+  // comparison pack family label, e.g. "Small packs", "Bag-in-box", "Drums"
+  packFamily: string
   locationId: number | null
   locationName: string
   region: string | null
@@ -62,6 +65,7 @@ export type OpportunitiesData = {
   groups: Record<string, OpportunityGroup>
   purchases: Purchase[]
   unlinked: { rows: number; annualVolume: number }
+  packFamilyOrder: string[]
 }
 
 function toOffer(o: Awaited<ReturnType<typeof getAllRows>>[number] & {
@@ -195,6 +199,15 @@ export async function buildOpportunities(
         productName: r.productName,
         category: r.category,
         packageType: r.packageType,
+        packFamily:
+          traits.packSize == null
+            ? 'Not set'
+            : packFamilyLabel(
+                packFamily(traits.packSize, traits.baseUnit, {
+                  name: r.productName,
+                  packageType: r.packageType,
+                }),
+              ),
         locationId: r.locationId,
         locationName: r.locationName ?? 'Unassigned',
         region: r.region,
@@ -244,5 +257,10 @@ export async function buildOpportunities(
   }
   purchases.sort((a, b) => b.annualVolume - a.annualVolume)
 
-  return { groups, purchases, unlinked }
+  return {
+    groups,
+    purchases,
+    unlinked,
+    packFamilyOrder: PACK_FAMILIES.map((f) => f.label),
+  }
 }
