@@ -12,6 +12,7 @@ import {
   type Tightness,
 } from '@/lib/traits'
 import { normalizeUom } from '@/lib/uom'
+import { isNonSaleable } from '@/lib/non-saleable'
 import { eq } from 'drizzle-orm'
 
 // A buying opportunity: one supplier's price-sheet offer at one location.
@@ -144,7 +145,9 @@ export async function buildOpportunities(
       .leftJoin(products, eq(products.id, purchaseVolumes.productId)),
   ])
 
-  const offerRows = dropSupersededOffers(allOfferRows)
+  const offerRows = dropSupersededOffers(allOfferRows).filter(
+    (r) => !isNonSaleable(r),
+  )
 
   // Group every offer by its comparison key; unkeyable offers can't be
   // compared with anything and are left out.
@@ -190,6 +193,7 @@ export async function buildOpportunities(
       continue
     }
     if (r.matchStatus === 'excluded') continue
+    if (isNonSaleable(r)) continue
     const id = `${r.productId}:${r.locationId}`
     let a = acc.get(id)
     if (!a) {

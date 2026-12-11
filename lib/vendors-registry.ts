@@ -22,6 +22,12 @@ export function normalizeVendorKey(name: string): string {
 // Keys and values are normalized keys; the value is the canonical vendor's key.
 const VENDOR_KEY_ALIASES: Record<string, string> = {
   p66: 'phillips66',
+  // Brands carried on the Phillips66 price sheet; the sheet's brand column
+  // otherwise spawns a separate vendor per brand.
+  kendall: 'phillips66',
+  honda: 'phillips66',
+  prohonda: 'phillips66',
+  acura: 'phillips66',
 }
 
 // Identity key with known aliases folded in. Use this (not normalizeVendorKey)
