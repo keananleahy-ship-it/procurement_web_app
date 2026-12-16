@@ -14,6 +14,9 @@ const UOM_SYNONYMS: Record<string, string> = {
   gallon: 'gallon',
   gallons: 'gallon',
   usg: 'gallon',
+  // SAP unit codes used on Shell and Citgo sheets
+  ug6: 'gallon',
+  ugl: 'gallon',
   'us gal': 'gallon',
   'us gallon': 'gallon',
   'us gallons': 'gallon',
@@ -57,6 +60,10 @@ const NON_MEASURE_UOMS = new Set([
   'case',
   'cases',
   'cs',
+  'carton',
+  'cartons',
+  'ctn',
+  'kar',
   'pack',
   'packs',
   'pkg',
@@ -128,6 +135,42 @@ export function isPerBaseUnitPrice(args: {
   if (b === '' || !isMeasureUom(args.baseUnit)) return true
   return u === b
 }
+
+// When a row is priced per one measure (e.g. UG6 = per gallon) but its pack is
+// described in a different measure of the same dimension (24 x 1 qt), restate
+// the pack in the pricing unit (24 qt -> 6 gal). Otherwise the per-gallon price
+// would be divided by 24 as if it were a case price.
+export function alignPackToPricingUnit(args: {
+  unit: string | null | undefined
+  baseUnit: string | null | undefined
+  packSize: number
+}): { baseUnit: string | null; packSize: number; converted: boolean } {
+  const same = {
+    baseUnit: args.baseUnit ?? null,
+    packSize: args.packSize,
+    converted: false,
+  }
+  if (!isMeasureUom(args.unit) || !isMeasureUom(args.baseUnit)) return same
+  const u = normalizeUom(args.unit)
+  const b = normalizeUom(args.baseUnit)
+  if (u === b) return same
+  const uDim = measureDimension(u)
+  if (!uDim || uDim !== measureDimension(b)) return same
+  const baseUnitsPerPricingUnit = pricePerUnitFactor(args.baseUnit, args.unit)
+  if (!baseUnitsPerPricingUnit) return same
+  const packSize =
+    Math.round((args.packSize / baseUnitsPerPricingUnit) * 10000) / 10000
+  return { baseUnit: u, packSize, converted: true }
+}
+
+// Container words: a price quoted per one of these is per that whole
+// container, so the sheet-level "per container or per each?" question doesn't
+// apply. Only bare count words (each, unit, piece) or blanks stay ambiguous.
+const CONTAINER_UOMS = new Set([
+  'case', 'cases', 'cs', 'carton', 'cartons', 'ctn', 'kar', 'pack', 'packs',
+  'pkg', 'package', 'box', 'boxes', 'jug', 'jugs', 'pail', 'pails', 'drum',
+  'drums', 'keg', 'kegs', 'tote', 'totes', 'ibc',
+])
 
 // Approximate density of petroleum gear oil, expressed as pounds per US gallon
 // (gear oils run ~0.90 specific gravity, i.e. ~7.5 lb/gal). This is the bridge
@@ -231,5 +274,6 @@ export function isBasisAmbiguous(args: {
 }): boolean {
   if (!Number.isFinite(args.packSize) || args.packSize <= 1) return false
   if (args.storedBasis === 'base') return false
-  return !isMeasureUom(args.unit)
+  if (isMeasureUom(args.unit)) return false
+  return !CONTAINER_UOMS.has((args.unit ?? '').trim().toLowerCase())
 }

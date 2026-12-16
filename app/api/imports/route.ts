@@ -6,7 +6,7 @@ import { db } from '@/lib/db'
 import { imports, importRows, locations } from '@/lib/db/schema'
 import { inArray } from 'drizzle-orm'
 import { extractPriceRows, type ExtractedRow } from '@/lib/extract'
-import { isPerBaseUnitPrice } from '@/lib/uom'
+import { alignPackToPricingUnit, isPerBaseUnitPrice } from '@/lib/uom'
 import { canonicalSku } from '@/lib/volume-match'
 
 // Large price lists (500+ rows) chunk into many sequential-ish AI extraction
@@ -232,7 +232,12 @@ export async function POST(req: NextRequest) {
     await db.insert(importRows).values(
       rows.map((r) => {
         const unit = r.unit?.trim() || null
-        const baseUnit = r.baseUnit?.trim() || r.unit?.trim() || null
+        const aligned = alignPackToPricingUnit({
+          unit,
+          baseUnit: r.baseUnit?.trim() || r.unit?.trim() || null,
+          packSize: r.packSize && r.packSize > 0 ? r.packSize : 1,
+        })
+        const baseUnit = aligned.baseUnit
         // Record whether the price is already per base unit. The shared helper
         // normalizes UOM synonyms (gal/USG) and excludes count units like
         // "each", so a per-gallon quote is stored 'base' while a 12-pack priced
@@ -255,8 +260,7 @@ export async function POST(req: NextRequest) {
         vendorName: r.vendorName?.trim() || defaultVendorName,
         sku: canonicalSku(r.sku),
         unit,
-        packSize:
-          r.packSize && r.packSize > 0 ? String(r.packSize) : '1',
+        packSize: String(aligned.packSize),
         baseUnit,
         priceBasis,
         category: r.category?.trim() || null,
