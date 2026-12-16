@@ -426,6 +426,10 @@ export const imports = pgTable('imports', {
   id: serial('id').primaryKey(),
   userId: text('userId').notNull(),
   locationId: integer('locationId'),
+  // Every location the price list applies to (uniform vendor pricing). When
+  // set, commit writes one price per location; null/empty falls back to
+  // `locationId`, and no location at all means network-wide.
+  locationIds: jsonb('locationIds').$type<number[]>(),
   fileName: text('fileName').notNull(),
   blobPathname: text('blobPathname').notNull(),
   // 'xls' | 'pdf'
