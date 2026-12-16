@@ -87,8 +87,9 @@ export function ImportReview({
         isBasisAmbiguous({
           unit: r.unit,
           packSize: Number(r.packSize),
-          storedBasis: r.priceBasis,
-        }),
+      storedBasis: r.priceBasis,
+      productName: r.productName,
+    }),
       ),
     [rows],
   )

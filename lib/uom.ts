@@ -163,6 +163,29 @@ export function alignPackToPricingUnit(args: {
   return { baseUnit: u, packSize, converted: true }
 }
 
+// SAP-style sheets (Shell, Citgo) encode the container in the material name:
+// "Omala S2 GX 150_1*55ugl_A1WJ" = 1 x 55 US gal drum, "QS FS 0W20_24*1qt_A1WK"
+// = 24 x 1 qt case, "PZL 5W30 GF7_1*975L_A1WJ" = 975 L tote. This is
+// deterministic, so when present it overrides the AI's pack guess, which is
+// inconsistent across identical name patterns.
+const NAME_PACK_RE = /(?:^|[_\s])(\d+)\s*[*x×]\s*(\d+(?:\.\d+)?)\s*([a-z]+)(?=$|[_\s])/i
+
+export function packFromName(
+  name: string | null | undefined,
+): { packSize: number; baseUnit: string; containers: number } | null {
+  const m = (name ?? '').match(NAME_PACK_RE)
+  if (!m) return null
+  const count = Number(m[1])
+  const size = Number(m[2])
+  const unit = m[3]
+  if (!(count > 0) || !(size > 0) || !isMeasureUom(unit)) return null
+  return {
+    packSize: Math.round(count * size * 10000) / 10000,
+    baseUnit: normalizeUom(unit),
+    containers: count,
+  }
+}
+
 // Container words: a price quoted per one of these is per that whole
 // container, so the sheet-level "per container or per each?" question doesn't
 // apply. Only bare count words (each, unit, piece) or blanks stay ambiguous.
@@ -271,9 +294,13 @@ export function isBasisAmbiguous(args: {
   unit: string | null | undefined
   packSize: number
   storedBasis?: string | null | undefined
+  productName?: string | null | undefined
 }): boolean {
   if (!Number.isFinite(args.packSize) || args.packSize <= 1) return false
   if (args.storedBasis === 'base') return false
   if (isMeasureUom(args.unit)) return false
+  // "1*55ugl" priced "EA": the name says one container per each, so the price
+  // is per that whole drum/pail.
+  if (packFromName(args.productName)?.containers === 1) return false
   return !CONTAINER_UOMS.has((args.unit ?? '').trim().toLowerCase())
 }

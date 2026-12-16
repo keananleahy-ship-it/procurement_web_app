@@ -6,7 +6,11 @@ import { db } from '@/lib/db'
 import { imports, importRows, locations } from '@/lib/db/schema'
 import { inArray } from 'drizzle-orm'
 import { extractPriceRows, type ExtractedRow } from '@/lib/extract'
-import { alignPackToPricingUnit, isPerBaseUnitPrice } from '@/lib/uom'
+import {
+  alignPackToPricingUnit,
+  isPerBaseUnitPrice,
+  packFromName,
+} from '@/lib/uom'
 import { canonicalSku } from '@/lib/volume-match'
 
 // Large price lists (500+ rows) chunk into many sequential-ish AI extraction
@@ -232,10 +236,13 @@ export async function POST(req: NextRequest) {
     await db.insert(importRows).values(
       rows.map((r) => {
         const unit = r.unit?.trim() || null
+        const fromName = packFromName(r.productName)
         const aligned = alignPackToPricingUnit({
           unit,
-          baseUnit: r.baseUnit?.trim() || r.unit?.trim() || null,
-          packSize: r.packSize && r.packSize > 0 ? r.packSize : 1,
+          baseUnit:
+            fromName?.baseUnit ?? (r.baseUnit?.trim() || r.unit?.trim() || null),
+          packSize:
+            fromName?.packSize ?? (r.packSize && r.packSize > 0 ? r.packSize : 1),
         })
         const baseUnit = aligned.baseUnit
         // Record whether the price is already per base unit. The shared helper
