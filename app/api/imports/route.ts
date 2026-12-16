@@ -3,7 +3,8 @@ import { put } from '@vercel/blob'
 import * as XLSX from 'xlsx'
 import { getCurrentUser, canEdit } from '@/lib/roles'
 import { db } from '@/lib/db'
-import { imports, importRows } from '@/lib/db/schema'
+import { imports, importRows, locations } from '@/lib/db/schema'
+import { inArray } from 'drizzle-orm'
 import { extractPriceRows, type ExtractedRow } from '@/lib/extract'
 import { isPerBaseUnitPrice } from '@/lib/uom'
 import { canonicalSku } from '@/lib/volume-match'
@@ -94,9 +95,26 @@ export async function POST(req: NextRequest) {
 
   const file = formData.get('file')
   const effectiveDate = String(formData.get('effectiveDate') ?? '').trim()
-  const locationRaw = formData.get('locationId')
-  const locationId =
-    locationRaw && String(locationRaw) !== '' ? Number(locationRaw) : null
+  const requestedLocationIds = [
+    ...new Set(
+      [...formData.getAll('locationIds'), formData.get('locationId')]
+        .map((v) => Number(v))
+        .filter((n) => Number.isInteger(n) && n > 0),
+    ),
+  ]
+  const knownLocationIds = requestedLocationIds.length
+    ? (
+        await db
+          .select({ id: locations.id })
+          .from(locations)
+          .where(inArray(locations.id, requestedLocationIds))
+      ).map((l) => l.id)
+    : []
+  if (knownLocationIds.length !== requestedLocationIds.length) {
+    return NextResponse.json({ error: 'Unknown location' }, { status: 400 })
+  }
+  const locationIds = knownLocationIds.sort((a, b) => a - b)
+  const locationId = locationIds.length === 1 ? locationIds[0] : null
   // User-supplied vendor for the whole price list. Used as the default for any
   // row the AI couldn't attribute to a vendor on its own.
   const userVendorName = String(formData.get('vendorName') ?? '').trim() || null
@@ -197,6 +215,7 @@ export async function POST(req: NextRequest) {
     .values({
       userId,
       locationId,
+      locationIds: locationIds.length > 0 ? locationIds : null,
       fileName: file.name,
       blobPathname: blob.pathname,
       fileType,

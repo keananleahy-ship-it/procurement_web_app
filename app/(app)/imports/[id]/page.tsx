@@ -3,6 +3,7 @@ import { PageHeader } from '@/components/page-header'
 import { ImportReview } from '@/components/import-review'
 import { getImportWithRows } from '@/app/actions/imports'
 import { getLocations } from '@/app/actions/locations'
+import { importLocationLabel } from '@/lib/import-locations'
 
 export default async function ImportReviewPage({
   params,
@@ -20,9 +21,11 @@ export default async function ImportReviewPage({
   if (data.import.status !== 'pending') redirect('/imports')
 
   const locations = await getLocations()
-  const locationName = data.import.locationId
-    ? (locations.find((l) => l.id === data.import.locationId)?.name ?? null)
-    : null
+  const locationName =
+    importLocationLabel(
+      data.import,
+      new Map(locations.map((l) => [l.id, l.name])),
+    ) ?? 'All locations (network-wide)'
 
   return (
     <>

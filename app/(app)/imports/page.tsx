@@ -3,6 +3,7 @@ import { ImportsView } from '@/components/imports-view'
 import { getImports } from '@/app/actions/imports'
 import { getLocations } from '@/app/actions/locations'
 import { getVendors } from '@/app/actions/vendors'
+import { importLocationLabel } from '@/lib/import-locations'
 
 export default async function ImportsPage() {
   const [imports, locations, vendors] = await Promise.all([
@@ -18,9 +19,7 @@ export default async function ImportsPage() {
     fileName: imp.fileName,
     fileType: imp.fileType,
     blobPathname: imp.blobPathname,
-    locationName: imp.locationId
-      ? (locationMap.get(imp.locationId) ?? null)
-      : null,
+    locationName: importLocationLabel(imp, locationMap),
     effectiveDate: imp.effectiveDate,
     status: imp.status,
     rowCount: imp.rowCount,

@@ -73,7 +73,15 @@ export function ImportsView({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
-  const [locationId, setLocationId] = useState('')
+  const [locationIds, setLocationIds] = useState<number[]>([])
+  const allLocationsSelected =
+    locations.length > 0 && locationIds.length === locations.length
+
+  function toggleLocation(id: number, checked: boolean) {
+    setLocationIds((prev) =>
+      checked ? [...new Set([...prev, id])] : prev.filter((x) => x !== id),
+    )
+  }
   const [vendorName, setVendorName] = useState('')
   // 'auto' lets the AI decide freight terms per row; any other value forces the
   // whole file to that basis (FOB origin / Delivered / Both).
@@ -98,7 +106,7 @@ export function ImportsView({
     const body = new FormData()
     body.set('file', file)
     body.set('effectiveDate', effectiveDate)
-    if (locationId) body.set('locationId', locationId)
+    for (const id of locationIds) body.append('locationIds', String(id))
     if (vendorName.trim()) body.set('vendorName', vendorName.trim())
     if (freightTerms !== 'auto') body.set('freightTerms', freightTerms)
 
@@ -114,6 +122,7 @@ export function ImportsView({
       setFileName('')
       setVendorName('')
       setFreightTerms('auto')
+      setLocationIds([])
       if (fileRef.current) fileRef.current.value = ''
       router.push(`/imports/${data.importId}`)
     } catch {
@@ -220,27 +229,53 @@ export function ImportsView({
                       required
                     />
                   </div>
-                  <div className="flex flex-col gap-2">
-                    <Label>Location</Label>
-                    <Select
-                      value={locationId}
-                      onValueChange={(v) => setLocationId(v ?? '')}
-                      items={Object.fromEntries(
-                        locations.map((l) => [String(l.id), l.name]),
+                  <fieldset className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <legend className="text-sm font-medium leading-none text-foreground">
+                        Locations
+                      </legend>
+                      {locations.length > 1 && (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-primary hover:underline"
+                          onClick={() =>
+                            setLocationIds(
+                              allLocationsSelected
+                                ? []
+                                : locations.map((l) => l.id),
+                            )
+                          }
+                        >
+                          {allLocationsSelected ? 'Clear' : 'Select all'}
+                        </button>
                       )}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Optional" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {locations.map((l) => (
-                          <SelectItem key={l.id} value={String(l.id)}>
-                            {l.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                    </div>
+                    <div className="flex flex-col gap-2 rounded-md border border-input p-3">
+                      {locations.map((l) => (
+                        <label
+                          key={l.id}
+                          className="flex items-center gap-2 text-sm text-foreground"
+                        >
+                          <input
+                            type="checkbox"
+                            className="size-4 accent-primary"
+                            checked={locationIds.includes(l.id)}
+                            onChange={(e) =>
+                              toggleLocation(l.id, e.target.checked)
+                            }
+                          />
+                          {l.name}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {locationIds.length === 0
+                        ? 'None selected: prices apply network-wide.'
+                        : locationIds.length === 1
+                          ? 'Prices apply to this location only.'
+                          : `Uniform pricing: each price is saved for all ${locationIds.length} selected locations.`}
+                    </p>
+                  </fieldset>
                 </div>
                 {error && (
                   <p className="text-sm text-destructive" role="alert">

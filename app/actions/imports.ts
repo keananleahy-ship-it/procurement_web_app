@@ -15,6 +15,7 @@ import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { del } from '@vercel/blob'
 import { revalidatePath } from 'next/cache'
 import { vendorIdentityKey } from '@/lib/vendors-registry'
+import { importLocationIds } from '@/lib/import-locations'
 
 export async function getImports() {
   await requireUser()
@@ -224,6 +225,10 @@ export async function commitImport(importId: number): Promise<CommitResult> {
   const skuCache = new Map<string, number>()
   for (const [sku, ids] of skuOwners) if (ids.length === 1) skuCache.set(sku, ids[0])
 
+  const selectedLocationIds = importLocationIds(imp)
+  const targetLocationIds: (number | null)[] =
+    selectedLocationIds.length > 0 ? selectedLocationIds : [null]
+
   let committed = 0
   let skipped = 0
 
@@ -246,22 +251,25 @@ export async function commitImport(importId: number): Promise<CommitResult> {
       skuCache,
     )
 
-    await db.insert(vendorPrices).values({
-      userId,
-      productId,
-      vendorId,
-      locationId: imp.locationId,
-      unitPrice: r.unitPrice,
-      priceBasis: r.priceBasis === 'base' ? 'base' : 'pack',
-      shippingCost: r.shippingCost,
-      freightEstimated: r.freightEstimated,
-      freightTerms: r.freightTerms,
-      deliveredPrice: r.deliveredPrice,
-      minOrderQty: r.minOrderQty,
-      currency: r.currency,
-      effectiveDate: imp.effectiveDate,
-      importId: imp.id,
-    })
+    const unitPrice = r.unitPrice
+    await db.insert(vendorPrices).values(
+      targetLocationIds.map((locationId) => ({
+        userId,
+        productId,
+        vendorId,
+        locationId,
+        unitPrice,
+        priceBasis: r.priceBasis === 'base' ? 'base' : 'pack',
+        shippingCost: r.shippingCost,
+        freightEstimated: r.freightEstimated,
+        freightTerms: r.freightTerms,
+        deliveredPrice: r.deliveredPrice,
+        minOrderQty: r.minOrderQty,
+        currency: r.currency,
+        effectiveDate: imp.effectiveDate,
+        importId: imp.id,
+      })),
+    )
     committed++
   }
 
