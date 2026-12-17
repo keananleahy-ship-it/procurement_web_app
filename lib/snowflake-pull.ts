@@ -39,6 +39,7 @@ import {
   type MatchIndex,
   type VolumeMatchResult,
   buildMatchIndex,
+  canonicalSku,
   matchByCode,
   normalizeSku,
   resolveMatch,
@@ -124,12 +125,16 @@ function buildVendorIndexes(
 //      collision (the reviewer decides)
 //   3. otherwise the usual item-name / fuzzy suggestion
 // Returns the code that matched so re-matching later reproduces it.
+// The vendor's own code is tried first against products' vendorPartNumber;
+// then the part number (and vendor code) against products' sku as before.
+type CodeIndexes = { vendorIndex: Map<number, MatchIndex>; globalIndex: MatchIndex }
+
 function matchPulledRow(
   row: PulledRow,
   staged: { itemName: string; sku: string | null },
   vendorMap: Record<string, number>,
-  vendorIndex: Map<number, MatchIndex>,
-  globalIndex: MatchIndex,
+  vendorCodeIndexes: CodeIndexes,
+  partNumberIndexes: CodeIndexes,
   crosswalk: CrosswalkMap,
   prodName: Map<number, string>,
 ): { result: VolumeMatchResult; code: string | null } {
@@ -148,25 +153,32 @@ function matchPulledRow(
     }
   }
   const vendorId = vendorMap[normalizeName(row.vendor)]
-  const own = vendorId ? vendorIndex.get(vendorId) : undefined
-  const ownHit = own ? matchByCode(codes, own) : null
-  if (ownHit) return { result: ownHit.result, code: ownHit.code }
-
-  const anyHit = matchByCode(codes, globalIndex)
-  if (anyHit && !vendorId) return { result: anyHit.result, code: anyHit.code }
-  if (anyHit) {
-    return {
-      result: {
-        canonicalItemId: null,
-        productId: null,
-        matchName: anyHit.result.matchName,
-        matchStatus: 'suggested',
-        matchScore: 0.9,
-      },
-      code: anyHit.code,
+  const passes: [(string | null)[], CodeIndexes][] = [
+    [[row.vendorPartNumber], vendorCodeIndexes],
+    [codes, partNumberIndexes],
+  ]
+  for (const [passCodes, { vendorIndex }] of passes) {
+    const own = vendorId ? vendorIndex.get(vendorId) : undefined
+    const ownHit = own ? matchByCode(passCodes, own) : null
+    if (ownHit) return { result: ownHit.result, code: ownHit.code }
+  }
+  for (const [passCodes, { globalIndex }] of passes) {
+    const anyHit = matchByCode(passCodes, globalIndex)
+    if (anyHit && !vendorId) return { result: anyHit.result, code: anyHit.code }
+    if (anyHit) {
+      return {
+        result: {
+          canonicalItemId: null,
+          productId: null,
+          matchName: anyHit.result.matchName,
+          matchStatus: 'suggested',
+          matchScore: 0.9,
+        },
+        code: anyHit.code,
+      }
     }
   }
-  return { result: resolveMatch(staged, globalIndex), code: null }
+  return { result: resolveMatch(staged, partNumberIndexes.globalIndex), code: null }
 }
 
 export type PullSummary = {
@@ -246,6 +258,7 @@ export async function runSnowflakePull(
         name: products.name,
         category: products.category,
         sku: products.sku,
+        vendorPartNumber: products.vendorPartNumber,
         canonicalItemId: products.canonicalItemId,
       })
       .from(products)
@@ -255,12 +268,16 @@ export async function runSnowflakePull(
       .from(vendorPrices)
       .where(eq(vendorPrices.userId, admin.id)),
   ])
-  const matchIndex = buildMatchIndex(prods)
-  const vendorIndex = buildVendorIndexes(
-    prods,
-    priced,
-    new Set(Object.values(mapping.pullOptions.vendorMap)),
-  )
+  const mappedVendorIds = new Set(Object.values(mapping.pullOptions.vendorMap))
+  const vendorCodeProds = prods.map((p) => ({ ...p, sku: p.vendorPartNumber }))
+  const partNumberIndexes: CodeIndexes = {
+    globalIndex: buildMatchIndex(prods),
+    vendorIndex: buildVendorIndexes(prods, priced, mappedVendorIds),
+  }
+  const vendorCodeIndexes: CodeIndexes = {
+    globalIndex: buildMatchIndex(vendorCodeProds),
+    vendorIndex: buildVendorIndexes(vendorCodeProds, priced, mappedVendorIds),
+  }
   const prodName = new Map(prods.map((p) => [p.id, p.name]))
 
   // Reviewer picks on the pending pulls this one replaces. Any that a plain
@@ -325,8 +342,8 @@ export async function runSnowflakePull(
       r,
       staged,
       mapping.pullOptions.vendorMap,
-      vendorIndex,
-      matchIndex,
+      vendorCodeIndexes,
+      partNumberIndexes,
       crosswalk,
       prodName,
     )
@@ -393,6 +410,7 @@ export async function runSnowflakePull(
         {
           ...s,
           sku: m.code ?? s.sku,
+          vendorPartNumber: canonicalSku(r.vendorPartNumber),
           sourceVendor: r.vendor?.trim() || null,
           match: m.result,
           include: !wasExcluded([r.sku, r.vendorPartNumber, s.sku, m.code], locationId),

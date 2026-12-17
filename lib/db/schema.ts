@@ -326,7 +326,12 @@ export const products = pgTable('products', {
   // viscosity on a grease or DEF). The attribute itself stays null; this list
   // only stops Catalog Validation flagging the blank as a gap.
   naAttributes: text('naAttributes').array().notNull().default([]),
+  // Customer (purchasing-system) part number, e.g. Snowflake PART_NUMBER.
   sku: text('sku'),
+  // The vendor's own item code (price-sheet SKU, Snowflake VENDOR_PART_NUMBER,
+  // Hutchens SUPPLIER_PRODUCT_ID). Price sheets match on this first; it often
+  // equals sku but not always (e.g. most Phillips66 items differ).
+  vendorPartNumber: text('vendorPartNumber'),
   unit: text('unit'),
   // Fuzzy-matching to a canonical item. matchStatus is one of:
   // 'unmatched' | 'suggested' | 'confirmed' | 'rejected' | 'excluded'.
@@ -518,6 +523,9 @@ export const volumeImportRows = pgTable('volume_import_rows', {
   // The item name exactly as printed in the uploaded sheet.
   itemName: text('itemName').notNull(),
   sku: text('sku'),
+  // The vendor's own code for the item when the source has one; copied onto
+  // products.vendorPartNumber when the import is applied.
+  vendorPartNumber: text('vendorPartNumber'),
   // Vendor as the source system names it (Snowflake VENDOR_ID). Together with
   // sku it keys item_crosswalk, so a reviewer's match is reused next pull.
   sourceVendor: text('sourceVendor'),
