@@ -162,7 +162,8 @@ export function toHutchensRows(
     site: HUTCHENS_UNIT,
     item,
     sku: sku && !ambiguous.has(sku) ? sku : null,
-    vendorPartNumber: null,
+    // SUPPLIER_PRODUCT_ID is the supplier's own code, not a Hutchens one.
+    vendorPartNumber: sku && !ambiguous.has(sku) ? sku : null,
     vendor: hutchensVendorLabel(r.vendorId, vendorNames),
     unit,
     qty: r.qty,

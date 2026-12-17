@@ -253,6 +253,13 @@ export async function ensureProductsForImport(
   }
 
   let created = 0
+  // productId -> vendor codes seen on its rows; filled onto products below.
+  const vendorCodes = new Map<number, Set<string>>()
+  const noteVendorCode = (productId: number | null, code: string | null) => {
+    const c = canonicalSku(code)
+    if (!productId || !c) return
+    vendorCodes.set(productId, (vendorCodes.get(productId) ?? new Set()).add(c))
+  }
 
   for (const r of rows) {
     if (!r.include) continue
@@ -265,6 +272,7 @@ export async function ensureProductsForImport(
       r.matchStatus === 'confirmed' &&
       (r.canonicalItemId !== null || r.productId !== null)
     ) {
+      noteVendorCode(r.productId, r.vendorPartNumber)
       continue
     }
 
@@ -295,6 +303,7 @@ export async function ensureProductsForImport(
             userId,
             name,
             sku: canonicalSku(r.sku),
+            vendorPartNumber: canonicalSku(r.vendorPartNumber),
             baseUnit: r.baseUnit?.trim() || null,
             unit: r.baseUnit?.trim() || null,
             brand: attrs.brand,
@@ -323,6 +332,17 @@ export async function ensureProductsForImport(
         matchName: r.itemName.trim(),
       })
       .where(eq(volumeImportRows.id, r.id))
+    noteVendorCode(target.productId, r.vendorPartNumber)
+  }
+
+  // Fill a missing vendor code only when every row agrees on it; a product
+  // whose rows carry different vendor codes is left blank for review.
+  for (const [productId, codes] of vendorCodes) {
+    if (codes.size !== 1) continue
+    await db
+      .update(products)
+      .set({ vendorPartNumber: [...codes][0] })
+      .where(and(eq(products.id, productId), isNull(products.vendorPartNumber)))
   }
 
   return { created }

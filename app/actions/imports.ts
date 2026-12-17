@@ -130,31 +130,42 @@ async function resolveProductId(
   category: string | null,
   packSize: string,
   baseUnit: string | null,
-  sku: string | null,
+  sheetCode: string | null,
   cache: Map<string, number>,
-  skuCache: Map<string, number>,
-) {
+  vendorCodeCache: Map<string, number>,
+  partNumberCache: Map<string, number>,
+): Promise<{ id: number; via: 'vendorCode' | 'partNumber' | 'name' | 'created' }> {
   const key = name.trim().toLowerCase()
-  const cleanSku = canonicalSku(sku)
-  const skuKey = cleanSku ? normalizeSku(cleanSku) : ''
-  // Vendors rename lines between price lists (e.g. "QS FS 0W20 BULK A03Q" ->
-  // "QS FS 0W20_BULK_A03Q"), so a SKU owned by exactly one product wins over
-  // the name. Without this, each new list forks a duplicate product that has
-  // no volumes or traits and never reaches savings opportunities.
-  const skuMatch = skuKey ? skuCache.get(skuKey) : undefined
-  if (skuMatch !== undefined) return skuMatch
+  // A price sheet's item code is the vendor's own code.
+  const code = canonicalSku(sheetCode)
+  const codeKey = code ? normalizeSku(code) : ''
+  const backfillVendorCode = async (id: number) => {
+    if (!code) return
+    await db
+      .update(products)
+      .set({ vendorPartNumber: code })
+      .where(and(eq(products.id, id), isNull(products.vendorPartNumber)))
+  }
+
+  // Vendors rename lines between price lists, so a vendor code owned by
+  // exactly one product wins over the name.
+  const byVendorCode = codeKey ? vendorCodeCache.get(codeKey) : undefined
+  if (byVendorCode !== undefined) return { id: byVendorCode, via: 'vendorCode' }
+
+  // Fallback: the code equals one product's customer part number. Usually the
+  // same item (the two codes agree ~90% of the time), but reported for review.
+  const byPartNumber = codeKey ? partNumberCache.get(codeKey) : undefined
+  if (byPartNumber !== undefined) {
+    await backfillVendorCode(byPartNumber)
+    vendorCodeCache.set(codeKey, byPartNumber)
+    return { id: byPartNumber, via: 'partNumber' }
+  }
+
   const existing = cache.get(key)
   if (existing) {
-    // The product already exists (e.g. from an earlier import). Backfill its
-    // SKU when it doesn't have one yet so the vendor SKU from the price file is
-    // retained on the item record; never overwrite an existing SKU.
-    if (cleanSku) {
-      await db
-        .update(products)
-        .set({ sku: cleanSku })
-        .where(and(eq(products.id, existing), isNull(products.sku)))
-    }
-    return existing
+    await backfillVendorCode(existing)
+    if (codeKey) vendorCodeCache.set(codeKey, existing)
+    return { id: existing, via: 'name' }
   }
   const [created] = await db
     .insert(products)
@@ -163,16 +174,24 @@ async function resolveProductId(
       name: name.trim(),
       unit,
       category,
-      sku: cleanSku,
+      // No customer part number is known yet; the vendor code stands in until
+      // a purchase pull links the item.
+      sku: code,
+      vendorPartNumber: code,
       packSize: packSize && Number(packSize) > 0 ? packSize : '1',
       baseUnit: baseUnit?.trim() || unit,
     })
     .returning({ id: products.id })
   cache.set(key, created.id)
-  if (skuKey && !skuCache.has(skuKey)) {
-    skuCache.set(skuKey, created.id)
-  }
-  return created.id
+  if (codeKey && !vendorCodeCache.has(codeKey)) vendorCodeCache.set(codeKey, created.id)
+  return { id: created.id, via: 'created' }
+}
+
+export type PartNumberMatch = {
+  sheetName: string
+  code: string
+  productId: number
+  productName: string
 }
 
 export type CommitResult = {
@@ -180,6 +199,22 @@ export type CommitResult = {
   skipped: number
   // older quotes from the same vendor that this import replaced
   replaced: number
+  // rows matched only because their code equals a customer part number
+  partNumberMatches: PartNumberMatch[]
+}
+
+function uniqueOwners(
+  list: { id: number; code: string | null }[],
+): Map<string, number> {
+  const owners = new Map<string, number[]>()
+  for (const p of list) {
+    const k = p.code?.trim() ? normalizeSku(p.code) : ''
+    if (!k) continue
+    owners.set(k, [...(owners.get(k) ?? []), p.id])
+  }
+  const unique = new Map<string, number>()
+  for (const [k, ids] of owners) if (ids.length === 1) unique.set(k, ids[0])
+  return unique
 }
 
 export async function commitImport(importId: number): Promise<CommitResult> {
@@ -205,7 +240,12 @@ export async function commitImport(importId: number): Promise<CommitResult> {
     .select({ id: vendors.id, name: vendors.name })
     .from(vendors)
   const existingProducts = await db
-    .select({ id: products.id, name: products.name, sku: products.sku })
+    .select({
+      id: products.id,
+      name: products.name,
+      sku: products.sku,
+      vendorPartNumber: products.vendorPartNumber,
+    })
     .from(products)
 
   const vendorCache = new Map<string, number>()
@@ -214,16 +254,16 @@ export async function commitImport(importId: number): Promise<CommitResult> {
   }
   const productCache = new Map<string, number>()
   for (const p of existingProducts) productCache.set(p.name.toLowerCase(), p.id)
-  // Only SKUs owned by a single product are trusted as a match key; an
-  // ambiguous SKU falls back to name matching rather than guessing.
-  const skuOwners = new Map<string, number[]>()
-  for (const p of existingProducts) {
-    const sku = p.sku?.trim() ? normalizeSku(p.sku) : ''
-    if (!sku) continue
-    skuOwners.set(sku, [...(skuOwners.get(sku) ?? []), p.id])
-  }
-  const skuCache = new Map<string, number>()
-  for (const [sku, ids] of skuOwners) if (ids.length === 1) skuCache.set(sku, ids[0])
+  // Only codes owned by a single product are trusted as a match key; an
+  // ambiguous code falls back to the next rule rather than guessing.
+  const vendorCodeCache = uniqueOwners(
+    existingProducts.map((p) => ({ id: p.id, code: p.vendorPartNumber })),
+  )
+  const partNumberCache = uniqueOwners(
+    existingProducts.map((p) => ({ id: p.id, code: p.sku })),
+  )
+  const productNames = new Map(existingProducts.map((p) => [p.id, p.name]))
+  const partNumberMatches: PartNumberMatch[] = []
 
   const selectedLocationIds = importLocationIds(imp)
   const targetLocationIds: (number | null)[] =
@@ -239,7 +279,7 @@ export async function commitImport(importId: number): Promise<CommitResult> {
       continue
     }
     const vendorId = await resolveVendorId(userId, r.vendorName, vendorCache)
-    const productId = await resolveProductId(
+    const { id: productId, via } = await resolveProductId(
       userId,
       r.productName,
       r.unit,
@@ -248,8 +288,17 @@ export async function commitImport(importId: number): Promise<CommitResult> {
       r.baseUnit,
       r.sku,
       productCache,
-      skuCache,
+      vendorCodeCache,
+      partNumberCache,
     )
+    if (via === 'partNumber') {
+      partNumberMatches.push({
+        sheetName: r.productName,
+        code: canonicalSku(r.sku) ?? '',
+        productId,
+        productName: productNames.get(productId) ?? '',
+      })
+    }
 
     const unitPrice = r.unitPrice
     await db.insert(vendorPrices).values(
@@ -287,5 +336,5 @@ export async function commitImport(importId: number): Promise<CommitResult> {
   revalidatePath('/imports')
   revalidatePath('/prices')
   revalidatePath('/')
-  return { committed, skipped, replaced }
+  return { committed, skipped, replaced, partNumberMatches }
 }

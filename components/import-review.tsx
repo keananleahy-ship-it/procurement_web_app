@@ -8,6 +8,7 @@ import {
   commitImport,
   discardImport,
   setImportRowsBasis,
+  type PartNumberMatch,
 } from '@/app/actions/imports'
 import { isBasisAmbiguous } from '@/lib/uom'
 import { Button } from '@/components/ui/button'
@@ -77,6 +78,7 @@ export function ImportReview({
   const [error, setError] = useState<string | null>(null)
   // The sheet-level basis prompt is answered once; dismiss it afterward.
   const [basisResolved, setBasisResolved] = useState(false)
+  const [partNumberMatches, setPartNumberMatches] = useState<PartNumberMatch[] | null>(null)
 
   // Rows where we cannot tell from the data alone whether the price is per
   // container or per base unit (multi-unit packs priced in a container/count
@@ -148,7 +150,11 @@ export function ImportReview({
     setError(null)
     setCommitting(true)
     try {
-      await commitImport(meta.id)
+      const result = await commitImport(meta.id)
+      if (result.partNumberMatches.length > 0) {
+        setPartNumberMatches(result.partNumberMatches)
+        return
+      }
       router.push('/prices')
       router.refresh()
     } catch (e) {
@@ -166,6 +172,54 @@ export function ImportReview({
     } catch {
       setCommitting(false)
     }
+  }
+
+  if (partNumberMatches) {
+    return (
+      <div className="flex flex-col gap-4 p-6">
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
+          <p className="text-sm font-medium text-foreground">
+            Committed. {partNumberMatches.length} row
+            {partNumberMatches.length === 1 ? '' : 's'} matched by your part number only
+          </p>
+          <p className="text-sm leading-relaxed text-muted-foreground text-pretty">
+            {"These sheet codes didn't match any product's vendor code, but each equals one product's customer part number, so the price was attached there and the vendor code saved. Check that each pair is the same item."}
+          </p>
+          <div>
+            <Button
+              onClick={() => {
+                router.push('/prices')
+                router.refresh()
+              }}
+            >
+              Continue to prices
+            </Button>
+          </div>
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Code</TableHead>
+                <TableHead>Name on sheet</TableHead>
+                <TableHead>Matched product</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {partNumberMatches.map((m, i) => (
+                <TableRow key={`${m.productId}-${i}`}>
+                  <TableCell className="font-mono text-xs">{m.code}</TableCell>
+                  <TableCell>{m.sheetName}</TableCell>
+                  <TableCell>
+                    {m.productName} <span className="text-muted-foreground">#{m.productId}</span>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+    )
   }
 
   return (
