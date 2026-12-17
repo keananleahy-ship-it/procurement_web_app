@@ -98,11 +98,14 @@ import { viscosityFromName } from './viscosity'
 const PACKAGE_PATTERNS: { label: string; test: RegExp }[] = [
   { label: 'Decant', test: /\bDECANT\b/ },
   { label: 'Bulk', test: /\bBULK\b/ },
-  { label: 'IBC (1040L)', test: /\bIBC\b|\bTOTE\b/ },
-  { label: 'Drum (205L)', test: /\bDRUMS?\b|\bDRM\b/ },
-  { label: 'Pail (20L)', test: /\bPAILS?\b/ },
+  { label: 'IBC', test: /\bIBC\b|\bTOTE\b/ },
+  { label: 'Drum', test: /\bDRUMS?\b|\bDRM\b/ },
+  { label: 'Pail', test: /\bPAILS?\b/ },
   { label: 'Keg', test: /\bKEG\b/ },
-  { label: 'PetroPak', test: /PETRO\s*-?\s*PAK|PETROPAK/ },
+  {
+    label: 'Bag-in-box',
+    test: /PETRO\s*-?\s*PAK|\bE-?PAC?K\b|\bBIB\b|BAG[\s-]*IN[\s-]*(A[\s-]*)?BOX/,
+  },
   { label: 'Case', test: /\bCASE\b|\d+\s*X\s*\d+|\bCS\b/ },
   { label: 'Jug', test: /\bJUGS?\b/ },
   { label: 'Cartridge', test: /\bCART(RIDGE)?\b|\bTUBE\b/ },
@@ -389,9 +392,9 @@ export function derivePackageType(name: string, packSize?: number): string | nul
   if (packSize != null) {
     if (packSize <= 1.01) return 'Bulk'
     if (packSize < 8) return 'Case'
-    if (packSize < 10) return 'Pail (20L)'
-    if (packSize < 100) return 'Drum (205L)'
-    return 'IBC (1040L)'
+    if (packSize < 10) return 'Pail'
+    if (packSize < 100) return 'Drum'
+    return 'IBC'
   }
   return null
 }

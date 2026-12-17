@@ -112,7 +112,7 @@ export function packFamily(
   if (gallons <= 7) {
     const name = hint?.name ?? ''
     const packageType = hint?.packageType ?? ''
-    if (BIB_PATTERN.test(name) || /petro\s*pak/i.test(packageType)) return 'bib'
+    if (BIB_PATTERN.test(name) || /petro\s*pak|e-?pak|bag-in-box/i.test(packageType)) return 'bib'
     if (MULTI_CONTAINER_PATTERN.test(name) || /^case$/i.test(packageType.trim()))
       return 'cases'
     return 'bib'
