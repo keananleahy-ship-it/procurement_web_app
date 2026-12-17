@@ -190,12 +190,19 @@ export function computeEquivalentSavings(
       presentUnitCost = paidCost
       presentBasis = 'paid-cost'
       anyFallback = true
-      // No current quote for this exact product: infer its pack family from any
-      // offer for it, else treat as bulk (the dominant purchased family).
+      // No current quote for this exact product: take its pack family from the
+      // purchased product's own packaging. Only if that is unknown too, fall
+      // back to any offer for it; with neither, it has no like-for-like basis.
+      const own = volumes.productPacks.get(productId)
       const anyOffer = group.offers.find((o) => o.productId === productId)
-      packFam = anyOffer
-        ? packFamily(anyOffer.packSize, anyOffer.baseUnit, { name: anyOffer.productName, packageType: anyOffer.packageType })
-        : 'bulk'
+      if (own && own.packSize !== null && own.packSize > 0) {
+        packFam = packFamily(own.packSize, own.baseUnit, { name: own.name, packageType: own.packageType })
+      } else if (anyOffer) {
+        packFam = packFamily(anyOffer.packSize, anyOffer.baseUnit, { name: anyOffer.productName, packageType: anyOffer.packageType })
+      } else {
+        unpricedVolume += vol
+        continue
+      }
     } else {
       unpricedVolume += vol
       continue

@@ -126,6 +126,12 @@ export type VolumeMaps = {
   byGroupProduct: Map<string, Map<number, Map<number | null, LocationVolume>>>
   locationNames: Map<number | null, string>
   productNames: Map<number, string>
+  // the purchased product's own packaging, so its pack family is known even
+  // when the product has no current price of its own
+  productPacks: Map<
+    number,
+    { packSize: number | null; baseUnit: string | null; packageType: string | null; name: string }
+  >
   // volume rows with no product, so no characteristics can be read
   unlinked: { annualVolume: number; rows: number }
   total: number
@@ -367,6 +373,7 @@ async function loadVolumeMapsUncached(
     byGroupProduct: new Map(),
     locationNames: new Map(),
     productNames: new Map(),
+    productPacks: new Map(),
     unlinked: { annualVolume: 0, rows: 0 },
     total: 0,
   }
@@ -382,6 +389,15 @@ async function loadVolumeMapsUncached(
       continue
     }
     maps.productNames.set(r.productId, r.productName)
+    if (!maps.productPacks.has(r.productId)) {
+      const size = r.packSize != null ? Number(r.packSize) : null
+      maps.productPacks.set(r.productId, {
+        packSize: size != null && Number.isFinite(size) ? size : null,
+        baseUnit: r.productBaseUnit ?? null,
+        packageType: r.packageType ?? null,
+        name: r.productName,
+      })
+    }
     const cost = r.baselineUnitCost != null ? Number(r.baselineUnitCost) : null
     const unit = r.baseUnit ?? null
 

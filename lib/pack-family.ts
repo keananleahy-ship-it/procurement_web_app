@@ -98,12 +98,43 @@ export type PackHint = {
 // so unit-conversion duplicates (e.g. 5.2834 USG = 20 L, 54.95 USG = 55 gal)
 // land with their nominal container size. Everything under a 5 gal pail is one
 // comparable "small pack" family; the 6 gal bag-in-box stays its own family.
+// Container named by the package label, or by the description when there is
+// no label (purchase lines read "DRUM-…", "PAIL-…", "275 TOTE-…", "6/1QT CASE-…").
+const PACKAGE_TYPE_FAMILY: Record<string, PackFamilyId> = {
+  case: 'cases',
+  jug: 'cases',
+  cartridge: 'cases',
+  pail: 'pails',
+  'bag-in-box': 'bib',
+  keg: 'kegs',
+  drum: 'drums',
+  ibc: 'totes',
+  tote: 'totes',
+}
+
+function containerFromLabel(hint?: PackHint): PackFamilyId | null {
+  const label = hint?.packageType?.trim().toLowerCase()
+  if (label && PACKAGE_TYPE_FAMILY[label]) return PACKAGE_TYPE_FAMILY[label]
+  if (label) return null
+  const name = hint?.name ?? ''
+  if (!name) return null
+  if (BIB_PATTERN.test(name)) return 'bib'
+  if (/\bDRUM\b/i.test(name)) return 'drums'
+  if (/\b(TOTE|IBC)\b/i.test(name)) return 'totes'
+  if (/\bKEG\b/i.test(name)) return 'kegs'
+  if (/\bPAIL\b/i.test(name)) return 'pails'
+  if (/\bCASE\b/i.test(name) || MULTI_CONTAINER_PATTERN.test(name)) return 'cases'
+  return null
+}
+
 export function packFamily(
   packSize: number,
   baseUnit: string | null | undefined,
   hint?: PackHint,
 ): PackFamilyId {
-  if (packSize === 1) return 'bulk'
+  // A pack size of 1 only means "one unit as priced"; purchase lines carry 1
+  // for drums, pails and cases alike, so the container label decides.
+  if (packSize === 1) return containerFromLabel(hint) ?? 'bulk'
   const perUnit = gallonsPerUnit(baseUnit)
   if (perUnit === null) return 'other'
   const gallons = packSize * perUnit
