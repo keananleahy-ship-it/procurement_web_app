@@ -25,11 +25,19 @@ import {
 import { Plus, Trash2, MapPin } from 'lucide-react'
 import { EmptyState } from '@/components/empty-state'
 import { useCanEdit } from '@/components/role-provider'
+import { LocationFreightEditor } from '@/components/location-freight-editor'
 
 type Location = {
   id: number
   name: string
   region: string | null
+  bulkFreightPerGal: string | null
+  packagedFreightPerGal: string | null
+}
+
+function formatRate(value: string | null): string {
+  const n = Number(value)
+  return value != null && n > 0 ? `$${n.toFixed(2)}` : '—'
 }
 
 export function LocationsView({ locations }: { locations: Location[] }) {
@@ -91,6 +99,14 @@ export function LocationsView({ locations }: { locations: Location[] }) {
               <TableRow>
                 <TableHead>Location</TableHead>
                 <TableHead>Region</TableHead>
+                <TableHead>
+                  <span className="flex flex-col">
+                    <span>Freight estimate ($/gal) — bulk · packaged</span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      Used for FOB quotes at this location that arrive with no freight
+                    </span>
+                  </span>
+                </TableHead>
                 {canEdit && <TableHead className="w-12" />}
               </TableRow>
             </TableHeader>
@@ -102,6 +118,21 @@ export function LocationsView({ locations }: { locations: Location[] }) {
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {l.region ?? '—'}
+                  </TableCell>
+                  <TableCell>
+                    {canEdit ? (
+                      <LocationFreightEditor
+                        locationId={l.id}
+                        locationName={l.name}
+                        bulk={l.bulkFreightPerGal}
+                        packaged={l.packagedFreightPerGal}
+                      />
+                    ) : (
+                      <span className="text-sm tabular-nums text-muted-foreground">
+                        {formatRate(l.bulkFreightPerGal)} bulk ·{' '}
+                        {formatRate(l.packagedFreightPerGal)} packaged
+                      </span>
+                    )}
                   </TableCell>
                   {canEdit && (
                     <TableCell>

@@ -25,6 +25,7 @@ import {
   normalizeUom,
   pricePerUnitFactor,
 } from '@/lib/uom'
+import { gallonsPerUnit, packFamily } from '@/lib/pack-family'
 import { eq, isNull } from 'drizzle-orm'
 import { cache } from 'react'
 
@@ -50,6 +51,8 @@ export type PriceRow = {
   shippingCost: number
   freightPerBaseUnit: number
   freightEstimated: boolean
+  // freight filled from the location's bulk/packaged per-gallon estimate
+  freightFromLocation: boolean
   // FOB offer with no freight supplied: understated cost
   freightIncomplete: boolean
   minOrderQty: number
@@ -172,6 +175,37 @@ export function groupKeyFor(
   return comparisonKey(traits, tightness) ?? `p${productId}`
 }
 
+// Per-selling-unit freight from the offer's location estimate, or null when the
+// offer is network-wide, the location has no rate for its pack family, or the
+// pack isn't measured in liquid volume.
+function locationFreightPerUnit(
+  r: {
+    locationId: number | null
+    bulkFreightPerGal: string | null
+    packagedFreightPerGal: string | null
+    baseUnit: string | null
+    unit: string | null
+    productName: string | null
+    packageType: string | null
+  },
+  packSize: number,
+): number | null {
+  if (r.locationId == null) return null
+  const baseUnit = r.baseUnit ?? r.unit
+  const perUnit = gallonsPerUnit(baseUnit)
+  if (perUnit == null) return null
+  const family = packFamily(packSize, baseUnit, {
+    name: r.productName,
+    packageType: r.packageType,
+  })
+  if (family === 'other') return null
+  const rate = Number(
+    family === 'bulk' ? r.bulkFreightPerGal : r.packagedFreightPerGal,
+  )
+  if (!(rate > 0)) return null
+  return rate * packSize * perUnit
+}
+
 // Shared workspace: not filtered by userId.
 // Pages call several loaders that each need the same rows; cache() dedupes
 // them to one query per request.
@@ -211,6 +245,8 @@ async function loadAllRows(): Promise<
       vendorName: vendors.name,
       locationName: locations.name,
       region: locations.region,
+      bulkFreightPerGal: locations.bulkFreightPerGal,
+      packagedFreightPerGal: locations.packagedFreightPerGal,
     })
     .from(vendorPrices)
     .leftJoin(products, eq(products.id, vendorPrices.productId))
@@ -234,9 +270,14 @@ async function loadAllRows(): Promise<
         // landed-cost math stays consistent; dividing by packSize recovers it.
         const priceScale = isPerBaseUnit ? packSize : 1
         const unitPrice = Number(r.unitPrice ?? 0) * priceScale
-        const shippingCost = Number(r.shippingCost ?? 0) * priceScale
+        const quotedShipping = Number(r.shippingCost ?? 0) * priceScale
         const minOrderQty = Number(r.minOrderQty ?? 1) || 1
         const freightTerms = r.freightTerms ?? 'fob'
+        const locationFreight =
+          freightTerms !== 'delivered' && quotedShipping === 0
+            ? locationFreightPerUnit(r, packSize)
+            : null
+        const shippingCost = locationFreight ?? quotedShipping
         const deliveredPrice =
           r.deliveredPrice != null ? Number(r.deliveredPrice) * priceScale : null
 
@@ -275,7 +316,8 @@ async function loadAllRows(): Promise<
           shippingCost,
           freightPerBaseUnit:
             effectiveBasis === 'fob' ? shippingCost / packSize : 0,
-          freightEstimated: Boolean(r.freightEstimated),
+          freightEstimated: Boolean(r.freightEstimated) || locationFreight != null,
+          freightFromLocation: locationFreight != null,
           freightIncomplete: effectiveBasis === 'fob' && shippingCost === 0,
           minOrderQty,
           currency: r.currency,
