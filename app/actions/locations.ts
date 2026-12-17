@@ -22,6 +22,32 @@ export async function createLocation(formData: FormData) {
   revalidatePath('/')
 }
 
+function parseFreightRate(raw: unknown, label: string): string | null {
+  const text = String(raw ?? '').trim().replace(/^\$/, '')
+  if (text === '') return null
+  const value = Number(text)
+  if (!Number.isFinite(value) || value < 0 || value > 50) {
+    throw new Error(`${label} must be between $0 and $50 per gallon`)
+  }
+  return value === 0 ? null : value.toFixed(4)
+}
+
+export async function updateLocationFreight(
+  id: number,
+  input: { bulk: string; packaged: string },
+) {
+  await requireEditor()
+  if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid location')
+  const bulkFreightPerGal = parseFreightRate(input.bulk, 'Bulk freight')
+  const packagedFreightPerGal = parseFreightRate(input.packaged, 'Packaged freight')
+
+  await db
+    .update(locations)
+    .set({ bulkFreightPerGal, packagedFreightPerGal })
+    .where(eq(locations.id, id))
+  revalidatePath('/', 'layout')
+}
+
 export async function deleteLocation(id: number) {
   await requireEditor()
   await db.delete(locations).where(eq(locations.id, id))

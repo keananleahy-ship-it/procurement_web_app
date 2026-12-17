@@ -162,6 +162,11 @@ export const locations = pgTable('locations', {
   userId: text('userId').notNull(),
   name: text('name').notNull(),
   region: text('region'),
+  // Inbound freight estimates per US gallon, applied to FOB offers for this
+  // location that arrive with no freight. Bulk = bulk / single-unit deliveries;
+  // packaged = every container family (cases, pails, drums, totes, ...).
+  bulkFreightPerGal: numeric('bulkFreightPerGal', { precision: 10, scale: 4 }),
+  packagedFreightPerGal: numeric('packagedFreightPerGal', { precision: 10, scale: 4 }),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
 })
 

@@ -16,6 +16,8 @@ export default async function LocationsPage() {
           id: l.id,
           name: l.name,
           region: l.region,
+          bulkFreightPerGal: l.bulkFreightPerGal,
+          packagedFreightPerGal: l.packagedFreightPerGal,
         }))}
       />
     </>

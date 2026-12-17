@@ -74,7 +74,7 @@ const GALLONS_PER_UNIT: Record<string, number> = {
   litres: 1 / 3.78541,
 }
 
-function gallonsPerUnit(unit: string | null | undefined): number | null {
+export function gallonsPerUnit(unit: string | null | undefined): number | null {
   if (!unit) return null
   return GALLONS_PER_UNIT[unit.trim().toLowerCase()] ?? null
 }
