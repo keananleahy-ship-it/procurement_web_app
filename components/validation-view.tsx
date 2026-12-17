@@ -25,6 +25,7 @@ import {
   Ban,
 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
+import { ColumnResizeHandle, useColumnWidths } from '@/components/column-resize'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -82,13 +83,34 @@ function savedValueBucket(key: ValidationAttributeKey, category: string | null):
   return key === 'subcategory' ? `subcategory::${category ?? ''}` : key
 }
 
-const EDITABLE_COLUMNS: { key: ValidationAttributeKey; label: string }[] = [
+const EDITABLE_COLUMNS: {
+  key: Extract<
+    ValidationAttributeKey,
+    'category' | 'application' | 'subcategory' | 'viscosity' | 'packageType'
+  >
+  label: string
+}[] = [
   { key: 'category', label: 'Category' },
   { key: 'application', label: 'Application' },
   { key: 'subcategory', label: 'Formulation' },
   { key: 'viscosity', label: 'Viscosity' },
   { key: 'packageType', label: 'Packaging' },
 ]
+
+const COLUMN_DEFAULTS = {
+  vendorCode: 120,
+  supplier: 180,
+  description: 240,
+  category: 170,
+  application: 170,
+  subcategory: 170,
+  viscosity: 150,
+  packageType: 170,
+  volume: 140,
+  partNo: 130,
+  signOff: 150,
+}
+type ColumnKey = keyof typeof COLUMN_DEFAULTS
 
 type Filter = 'all' | 'needs' | 'unvalidated' | 'validated'
 
@@ -120,6 +142,18 @@ export function ValidationView({
   const [error, setError] = useState<string | null>(null)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const columns = useColumnWidths<ColumnKey>(
+    'catalog-validation-column-widths',
+    COLUMN_DEFAULTS,
+  )
+  const resizeHandle = (key: ColumnKey, label: string) => (
+    <ColumnResizeHandle
+      label={label}
+      width={columns.widths[key]}
+      onResize={(w, save) => columns.setWidth(key, w, save)}
+      onReset={() => columns.resetWidth(key)}
+    />
+  )
   const sentinelRef = useRef<HTMLTableRowElement>(null)
 
   function setFilter(next: Filter) {
@@ -418,23 +452,61 @@ export function ValidationView({
       )}
 
       {/* Records table */}
+      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <span>Drag a column edge to widen it. Double-click an edge to reset.</span>
+        {columns.isCustomized && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 text-xs"
+            onClick={columns.resetAll}
+          >
+            <RotateCcw className="size-3" />
+            Reset column widths
+          </Button>
+        )}
+      </div>
       <Card className="overflow-hidden p-0">
         <div
           ref={scrollRef}
           className="scrollbar-always-x max-h-[65svh] overflow-x-scroll overflow-y-auto overscroll-contain"
         >
-          <table className="w-full min-w-[1100px] border-collapse text-sm">
+          <table
+            className="table-fixed border-collapse text-sm"
+            style={{ width: columns.totalWidth, minWidth: '100%' }}
+          >
+            <colgroup>
+              <col style={{ width: columns.widths.vendorCode }} />
+              <col style={{ width: columns.widths.supplier }} />
+              <col style={{ width: columns.widths.description }} />
+              {EDITABLE_COLUMNS.map((c) => (
+                <col key={c.key} style={{ width: columns.widths[c.key] }} />
+              ))}
+              <col style={{ width: columns.widths.volume }} />
+              <col style={{ width: columns.widths.partNo }} />
+              <col style={{ width: columns.widths.signOff }} />
+            </colgroup>
             <thead className="sticky top-0 z-10">
               <tr className="border-b border-border bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <th className="px-3 py-2 font-semibold">Vendor code</th>
-                <th className="px-3 py-2 font-semibold">Vendor</th>
-                <th className="px-3 py-2 font-semibold">Description</th>
+                <th className="relative px-3 py-2 font-semibold">
+                  Vendor code
+                  {resizeHandle('vendorCode', 'Vendor code')}
+                </th>
+                <th className="relative px-3 py-2 font-semibold">
+                  Vendor
+                  {resizeHandle('supplier', 'Vendor')}
+                </th>
+                <th className="relative px-3 py-2 font-semibold">
+                  Description
+                  {resizeHandle('description', 'Description')}
+                </th>
                 {EDITABLE_COLUMNS.map((c) => (
-                  <th key={c.key} className="px-3 py-2 font-semibold">
+                  <th key={c.key} className="relative px-3 py-2 font-semibold">
                     {c.label}
+                    {resizeHandle(c.key, c.label)}
                   </th>
                 ))}
-                <th className="px-3 py-2 text-right font-semibold">
+                <th className="relative px-3 py-2 text-right font-semibold">
                   <span
                     className="inline-flex items-center gap-1 text-foreground"
                     title="Sorted by annual volume, highest first"
@@ -442,9 +514,16 @@ export function ValidationView({
                     <ArrowDown className="size-3" aria-hidden="true" />
                     Volume/yr
                   </span>
+                  {resizeHandle('volume', 'Volume per year')}
                 </th>
-                <th className="px-3 py-2 font-semibold">Site part no.</th>
-                <th className="px-3 py-2 font-semibold">Sign-off</th>
+                <th className="relative px-3 py-2 font-semibold">
+                  Site part no.
+                  {resizeHandle('partNo', 'Site part number')}
+                </th>
+                <th className="relative px-3 py-2 font-semibold">
+                  Sign-off
+                  {resizeHandle('signOff', 'Sign-off')}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -468,7 +547,7 @@ export function ValidationView({
                     r.validated ? 'bg-primary/[0.03]' : 'hover:bg-muted/30',
                   )}
                 >
-                  <td className="px-3 py-2 font-mono text-xs text-muted-foreground">
+                  <td className="px-3 py-2 font-mono text-xs break-all text-muted-foreground">
                     {r.vendorCode ?? '—'}
                   </td>
                   <td className="px-3 py-2">
@@ -523,8 +602,11 @@ export function ValidationView({
                       }
                     />
                   </td>
-                  <td className="max-w-[220px] px-3 py-2">
-                    <span className="line-clamp-2 font-medium text-foreground">
+                  <td className="px-3 py-2 break-words">
+                    <span
+                      className="line-clamp-3 font-medium text-foreground"
+                      title={r.description}
+                    >
                       {r.description}
                     </span>
                     {r.brand && (
@@ -870,7 +952,7 @@ function VocabSelect({
         <SelectTrigger
           size="sm"
           className={cn(
-            'w-full min-w-[9rem]',
+            'w-full min-w-0',
             missing && 'border-amber-500/60 text-amber-600',
           )}
         >
