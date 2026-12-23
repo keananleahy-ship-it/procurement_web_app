@@ -430,10 +430,13 @@ const CATEGORY_ALIASES: Record<string, string> = {
 
 type ImpliedAttributes = { application: string | null; subcategory: string | null }
 
-// Vendor-sheet categories that are really an Engine Oil application, sometimes
-// with the formulation baked into the name. Collapsing them to Engine Oil keeps
-// the duty and base oil as the lower hierarchy levels instead of losing them.
-const ENGINE_OIL_ALIASES: Record<string, ImpliedAttributes> = {}
+// Vendor-sheet categories that are really an application or formulation of a
+// broader category. Collapsing them keeps the detail as the lower hierarchy
+// levels instead of losing it.
+const IMPLYING_CATEGORY_ALIASES: Record<
+  string,
+  ImpliedAttributes & { category: string }
+> = {}
 for (const [prefix, subcategory] of [
   ['', null],
   ['syn blend ', 'Synthetic Blend'],
@@ -448,8 +451,38 @@ for (const [prefix, subcategory] of [
     [['railroad'], 'Railroad'],
   ] as const) {
     for (const name of names) {
-      ENGINE_OIL_ALIASES[prefix + name] = { application, subcategory }
+      IMPLYING_CATEGORY_ALIASES[prefix + name] = {
+        category: 'Engine Oil',
+        application,
+        subcategory,
+      }
     }
+  }
+}
+for (const name of [
+  'synthetic hydraulic',
+  'synthetic hydraulic fluid',
+  'synthetic hydraulic fluids',
+  'synthetic hydraulic oil',
+  'synthetic hydraulic oils',
+]) {
+  IMPLYING_CATEGORY_ALIASES[name] = {
+    category: 'Hydraulic Fluid',
+    application: null,
+    subcategory: 'Full Synthetic',
+  }
+}
+for (const name of [
+  'aviation hydraulic',
+  'aviation hydraulic fluid',
+  'aviation hydraulic fluids',
+  'aviation hydraulic oil',
+  'aviation hydraulic oils',
+]) {
+  IMPLYING_CATEGORY_ALIASES[name] = {
+    category: 'Aviation Oils',
+    application: 'Hydraulic',
+    subcategory: null,
   }
 }
 
@@ -467,7 +500,8 @@ export function canonicalCategory(
   const trimmed = value?.trim()
   if (!trimmed) return null
   const key = categoryKey(trimmed)
-  if (ENGINE_OIL_ALIASES[key]) return 'Engine Oil'
+  const implied = IMPLYING_CATEGORY_ALIASES[key]
+  if (implied) return implied.category
   return CATEGORY_ALIASES[key] ?? trimmed
 }
 
@@ -477,7 +511,10 @@ export function categoryImpliedAttributes(
 ): ImpliedAttributes | null {
   const trimmed = value?.trim()
   if (!trimmed) return null
-  return ENGINE_OIL_ALIASES[categoryKey(trimmed)] ?? null
+  const implied = IMPLYING_CATEGORY_ALIASES[categoryKey(trimmed)]
+  return implied
+    ? { application: implied.application, subcategory: implied.subcategory }
+    : null
 }
 
 const APPLICATION_ALIASES: Record<string, string> = {
