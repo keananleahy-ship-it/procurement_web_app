@@ -421,14 +421,23 @@ const CATEGORY_ALIASES: Record<string, string> = {
   'antifreeze coolants': 'Antifreeze & Coolant',
   'antifreeze coolant': 'Antifreeze & Coolant',
   antifreeze: 'Antifreeze & Coolant',
+  hydraulic: 'Hydraulic Fluid',
+  hydraulics: 'Hydraulic Fluid',
+  'hydraulic oil': 'Hydraulic Fluid',
+  'hydraulic oils': 'Hydraulic Fluid',
+  'hydraulic fluids': 'Hydraulic Fluid',
+  'transmission fluids': 'Transmission Fluid',
 }
 
 type ImpliedAttributes = { application: string | null; subcategory: string | null }
 
-// Vendor-sheet categories that are really an Engine Oil application, sometimes
-// with the formulation baked into the name. Collapsing them to Engine Oil keeps
-// the duty and base oil as the lower hierarchy levels instead of losing them.
-const ENGINE_OIL_ALIASES: Record<string, ImpliedAttributes> = {}
+// Vendor-sheet categories that are really an application or formulation of a
+// broader category. Collapsing them keeps the detail as the lower hierarchy
+// levels instead of losing it.
+const IMPLYING_CATEGORY_ALIASES: Record<
+  string,
+  ImpliedAttributes & { category: string }
+> = {}
 for (const [prefix, subcategory] of [
   ['', null],
   ['syn blend ', 'Synthetic Blend'],
@@ -443,7 +452,61 @@ for (const [prefix, subcategory] of [
     [['railroad'], 'Railroad'],
   ] as const) {
     for (const name of names) {
-      ENGINE_OIL_ALIASES[prefix + name] = { application, subcategory }
+      IMPLYING_CATEGORY_ALIASES[prefix + name] = {
+        category: 'Engine Oil',
+        application,
+        subcategory,
+      }
+    }
+  }
+}
+for (const name of [
+  'synthetic hydraulic',
+  'synthetic hydraulic fluid',
+  'synthetic hydraulic fluids',
+  'synthetic hydraulic oil',
+  'synthetic hydraulic oils',
+]) {
+  IMPLYING_CATEGORY_ALIASES[name] = {
+    category: 'Hydraulic Fluid',
+    application: null,
+    subcategory: 'Full Synthetic',
+  }
+}
+for (const name of [
+  'aviation hydraulic',
+  'aviation hydraulic fluid',
+  'aviation hydraulic fluids',
+  'aviation hydraulic oil',
+  'aviation hydraulic oils',
+]) {
+  IMPLYING_CATEGORY_ALIASES[name] = {
+    category: 'Aviation Oils',
+    application: 'Hydraulic',
+    subcategory: null,
+  }
+}
+for (const [names, application] of [
+  [['auto gear', 'auto gear oil', 'automotive gear', 'automotive gear oil'], 'Automotive'],
+  [['industrial gear', 'industrial gear oil', 'industrial gear oils'], 'Industrial'],
+] as const) {
+  for (const name of names) {
+    IMPLYING_CATEGORY_ALIASES[name] = {
+      category: 'Gear Oil',
+      application,
+      subcategory: null,
+    }
+  }
+}
+for (const [names, application] of [
+  [['auto grease', 'automotive grease', 'auto greases', 'automotive greases'], 'Automotive'],
+  [['industrial grease', 'industrial greases'], 'Industrial'],
+] as const) {
+  for (const name of names) {
+    IMPLYING_CATEGORY_ALIASES[name] = {
+      category: 'Grease',
+      application,
+      subcategory: null,
     }
   }
 }
@@ -455,6 +518,24 @@ function categoryKey(value: string): string {
     .trim()
 }
 
+// Vendor categories like "Synthetic Auto Gear", "Syn Blend Open Gear Oil" or
+// "Industrial Grease Syn" are a formulation of the master category, not a
+// category of their own.
+function splitFormulationWord(
+  trimmed: string,
+): { rest: string; subcategory: string } | null {
+  const leading = /^(?:full\s+)?(?:synthetic|syn)(\s+blend)?[\s\-:,]+(.+)$/i.exec(
+    trimmed,
+  )
+  const trailing = leading
+    ? null
+    : /^(.+?)[\s\-,(]+(?:synthetic|syn)(\s*blend)?\)?$/i.exec(trimmed)
+  const blend = leading ? leading[1] : trailing?.[2]
+  const rest = (leading ? leading[2] : trailing?.[1])?.trim()
+  if (!rest || categoryKey(rest) === 'blend') return null
+  return { rest, subcategory: blend ? 'Synthetic Blend' : 'Full Synthetic' }
+}
+
 /** Trim a category and map known alternate spellings to the canonical label. */
 export function canonicalCategory(
   value: string | null | undefined,
@@ -462,8 +543,11 @@ export function canonicalCategory(
   const trimmed = value?.trim()
   if (!trimmed) return null
   const key = categoryKey(trimmed)
-  if (ENGINE_OIL_ALIASES[key]) return 'Engine Oil'
-  return CATEGORY_ALIASES[key] ?? trimmed
+  const implied = IMPLYING_CATEGORY_ALIASES[key]
+  if (implied) return implied.category
+  if (CATEGORY_ALIASES[key]) return CATEGORY_ALIASES[key]
+  const split = splitFormulationWord(trimmed)
+  return split ? canonicalCategory(split.rest) : trimmed
 }
 
 /** Application / formulation implied by a vendor category name, if any. */
@@ -472,7 +556,18 @@ export function categoryImpliedAttributes(
 ): ImpliedAttributes | null {
   const trimmed = value?.trim()
   if (!trimmed) return null
-  return ENGINE_OIL_ALIASES[categoryKey(trimmed)] ?? null
+  const key = categoryKey(trimmed)
+  const implied = IMPLYING_CATEGORY_ALIASES[key]
+  if (implied) {
+    return { application: implied.application, subcategory: implied.subcategory }
+  }
+  if (CATEGORY_ALIASES[key]) return null
+  const split = splitFormulationWord(trimmed)
+  if (!split) return null
+  return {
+    application: categoryImpliedAttributes(split.rest)?.application ?? null,
+    subcategory: split.subcategory,
+  }
 }
 
 const APPLICATION_ALIASES: Record<string, string> = {
