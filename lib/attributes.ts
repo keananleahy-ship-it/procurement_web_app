@@ -421,6 +421,11 @@ const CATEGORY_ALIASES: Record<string, string> = {
   'antifreeze coolants': 'Antifreeze & Coolant',
   'antifreeze coolant': 'Antifreeze & Coolant',
   antifreeze: 'Antifreeze & Coolant',
+  hydraulic: 'Hydraulic Fluid',
+  hydraulics: 'Hydraulic Fluid',
+  'hydraulic oil': 'Hydraulic Fluid',
+  'hydraulic oils': 'Hydraulic Fluid',
+  'hydraulic fluids': 'Hydraulic Fluid',
 }
 
 type ImpliedAttributes = { application: string | null; subcategory: string | null }
