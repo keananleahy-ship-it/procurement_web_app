@@ -479,6 +479,7 @@ const APPLICATION_ALIASES: Record<string, string> = {
   'natural gas': 'Natural Gas Engine',
   'natural gas engine oil': 'Natural Gas Engine',
   ngeo: 'Natural Gas Engine',
+  'railroad engine oil': 'Railroad',
 }
 
 /** Trim an application and map known alternate spellings to the canonical label. */
