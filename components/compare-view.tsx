@@ -24,7 +24,12 @@ import {
 } from '@/components/ui/table'
 import { Card } from '@/components/ui/card'
 import { EmptyState } from '@/components/empty-state'
-import { useCanEdit } from '@/components/role-provider'
+import { useCanAdmin, useCanEdit } from '@/components/role-provider'
+import { ProductClassificationSheet } from '@/components/product-classification-sheet'
+import {
+  getProductClassification,
+  type ProductClassification,
+} from '@/app/actions/product-classification'
 import {
   AttributeGroupedList,
   type GroupItem,
@@ -48,6 +53,7 @@ import {
   ChevronDown,
   GitCompareArrows,
   Layers,
+  Pencil,
   Search,
   Store,
   TrendingDown,
@@ -102,6 +108,15 @@ export function CompareView({
     }
     return m
   }, [comparisons])
+  const canAdmin = useCanAdmin()
+  const [editRequest, setEditRequest] = useState<{
+    productId: number
+    promise: Promise<ProductClassification | null>
+  } | null>(null)
+  const openEditor = useCallback((productId: number) => {
+    setEditRequest({ productId, promise: getProductClassification(productId) })
+  }, [])
+
   const selectionFull = selectedPriceIds.length >= 2
   const selectedA = selectedPriceIds[0]
     ? (offerIndex.get(selectedPriceIds[0]) ?? null)
@@ -236,10 +251,11 @@ export function CompareView({
             selectedPriceIds={selectedPriceIds}
             selectionFull={selectionFull}
             onToggleSelect={toggleSelect}
+            onEditProduct={canAdmin ? openEditor : undefined}
           />
         ),
       })),
-    [filtered, selectedPriceIds, selectionFull, toggleSelect],
+    [filtered, selectedPriceIds, selectionFull, toggleSelect, canAdmin, openEditor],
   )
 
   if (comparisons.length === 0) {
@@ -384,6 +400,12 @@ export function CompareView({
           onClear={() => setSelectedPriceIds([])}
         />
       )}
+      {canAdmin && (
+        <ProductClassificationSheet
+          request={editRequest}
+          onClose={() => setEditRequest(null)}
+        />
+      )}
     </div>
   )
 }
@@ -396,11 +418,13 @@ function ComparisonCard({
   selectedPriceIds,
   selectionFull,
   onToggleSelect,
+  onEditProduct,
 }: {
   c: ProductComparison
   selectedPriceIds: number[]
   selectionFull: boolean
   onToggleSelect: (priceId: number) => void
+  onEditProduct?: (productId: number) => void
 }) {
   const [expanded, setExpanded] = useState(false)
   // Whether any offer in this card is part of the active replacement selection,
@@ -578,13 +602,30 @@ function ComparisonCard({
                         </button>
                       </TableCell>
                       <TableCell className="font-medium text-foreground">
-                        {o.vendorName}
-                        {c.productCount > 1 &&
-                          o.productName !== c.displayName && (
-                            <span className="block text-xs font-normal text-muted-foreground">
-                              {o.productName}
-                            </span>
+                        <div className="flex items-start gap-1.5">
+                          <div className="min-w-0">
+                            {o.vendorName}
+                            {c.productCount > 1 &&
+                              o.productName !== c.displayName && (
+                                <span className="block text-xs font-normal text-muted-foreground">
+                                  {o.productName}
+                                </span>
+                              )}
+                          </div>
+                          {onEditProduct && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+                              title="Edit classification and revalidate"
+                              aria-label={`Edit classification for ${o.productName}`}
+                              onClick={() => onEditProduct(o.productId)}
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                            </Button>
                           )}
+                        </div>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {o.locationName ?? 'All regions'}
