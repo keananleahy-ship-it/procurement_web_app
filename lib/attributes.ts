@@ -475,6 +475,21 @@ export function categoryImpliedAttributes(
   return ENGINE_OIL_ALIASES[categoryKey(trimmed)] ?? null
 }
 
+const APPLICATION_ALIASES: Record<string, string> = {
+  'natural gas': 'Natural Gas Engine',
+  'natural gas engine oil': 'Natural Gas Engine',
+  ngeo: 'Natural Gas Engine',
+}
+
+/** Trim an application and map known alternate spellings to the canonical label. */
+export function canonicalApplication(
+  value: string | null | undefined,
+): string | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  return APPLICATION_ALIASES[categoryKey(trimmed)] ?? trimmed
+}
+
 export function deriveCategory(name: string): string | null {
   const upper = name.toUpperCase()
   for (const c of CATEGORY_PATTERNS) {
