@@ -185,6 +185,10 @@ const CATEGORY_PATTERNS: { label: string; test: RegExp }[] = [
 const APPLICATION_PATTERNS: { label: string; test: RegExp }[] = [
   { label: 'Aviation', test: /AVIATION|\bAERO\b|\b5606\b/ },
   { label: 'Marine', test: /\bMARINE\b|OUTBOARD/ },
+  { label: 'Railroad', test: /RAILROAD|LOCOMOTIVE/ },
+  { label: 'Natural Gas Engine', test: /\bNGEO\b|NATURAL\s*GAS/ },
+  { label: 'Small Engine 2-Stroke', test: /\b2T\b|2-?\s*CYCLE|2-?\s*STROKE/ },
+  { label: 'Small Engine 4-Stroke', test: /\b4T\b|4-?\s*CYCLE|4-?\s*STROKE/ },
   {
     label: 'Food Grade',
     test: /FOOD\s*GRADE|\bFG\b|PURITY|WHITE\s*OIL|\bH1\b|\bNSF\b/,
@@ -406,6 +410,85 @@ export function derivePackageType(name: string, packSize?: number): string | nul
     return 'IBC'
   }
   return null
+}
+
+// Category spellings from vendor sheets / earlier extractions that mean the
+// same thing as one of our CATEGORY_PATTERNS labels. Keys are lowercased with
+// non-alphanumerics collapsed (see categoryKey).
+const CATEGORY_ALIASES: Record<string, string> = {
+  'antifreeze automotive coolants': 'Antifreeze & Coolant',
+  'antifreeze automotive coolant': 'Antifreeze & Coolant',
+  'antifreeze coolants': 'Antifreeze & Coolant',
+  'antifreeze coolant': 'Antifreeze & Coolant',
+  antifreeze: 'Antifreeze & Coolant',
+}
+
+type ImpliedAttributes = { application: string | null; subcategory: string | null }
+
+// Vendor-sheet categories that are really an Engine Oil application, sometimes
+// with the formulation baked into the name. Collapsing them to Engine Oil keeps
+// the duty and base oil as the lower hierarchy levels instead of losing them.
+const ENGINE_OIL_ALIASES: Record<string, ImpliedAttributes> = {}
+for (const [prefix, subcategory] of [
+  ['', null],
+  ['syn blend ', 'Synthetic Blend'],
+  ['synthetic ', 'Full Synthetic'],
+] as const) {
+  for (const [names, application] of [
+    [['hdeo', 'hdeo transport'], 'Heavy Duty Diesel'],
+    [['pcmo', 'pcmo consumer', 'passenger car motor oil'], 'Passenger Car'],
+    [['ngeo'], 'Natural Gas Engine'],
+    [['small engine 2t'], 'Small Engine 2-Stroke'],
+    [['small engine 4t'], 'Small Engine 4-Stroke'],
+    [['railroad'], 'Railroad'],
+  ] as const) {
+    for (const name of names) {
+      ENGINE_OIL_ALIASES[prefix + name] = { application, subcategory }
+    }
+  }
+}
+
+function categoryKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/** Trim a category and map known alternate spellings to the canonical label. */
+export function canonicalCategory(
+  value: string | null | undefined,
+): string | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  const key = categoryKey(trimmed)
+  if (ENGINE_OIL_ALIASES[key]) return 'Engine Oil'
+  return CATEGORY_ALIASES[key] ?? trimmed
+}
+
+/** Application / formulation implied by a vendor category name, if any. */
+export function categoryImpliedAttributes(
+  value: string | null | undefined,
+): ImpliedAttributes | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  return ENGINE_OIL_ALIASES[categoryKey(trimmed)] ?? null
+}
+
+const APPLICATION_ALIASES: Record<string, string> = {
+  'natural gas': 'Natural Gas Engine',
+  'natural gas engine oil': 'Natural Gas Engine',
+  ngeo: 'Natural Gas Engine',
+  'railroad engine oil': 'Railroad',
+}
+
+/** Trim an application and map known alternate spellings to the canonical label. */
+export function canonicalApplication(
+  value: string | null | undefined,
+): string | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  return APPLICATION_ALIASES[categoryKey(trimmed)] ?? trimmed
 }
 
 export function deriveCategory(name: string): string | null {

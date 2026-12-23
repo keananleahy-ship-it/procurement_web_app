@@ -21,6 +21,7 @@ import {
 import {
   PRODUCT_ATTRIBUTES,
   VALIDATION_ATTRIBUTE_KEYS,
+  canonicalApplication,
   type AttributeKey,
 } from '@/lib/attributes'
 import {
@@ -352,7 +353,12 @@ export async function updateValidationAttribute(input: {
   // takes over, so the champion would never see which grades are accepted.
   let stored: string | null
   try {
-    stored = input.key === 'viscosity' ? canonicalViscosityOrThrow(clean) : clean
+    stored =
+      input.key === 'viscosity'
+        ? canonicalViscosityOrThrow(clean)
+        : input.key === 'application'
+          ? canonicalApplication(clean)
+          : clean
   } catch (e) {
     return {
       clearedSignOffs: 0,
@@ -689,7 +695,11 @@ export async function acceptSuggestion(input: {
   // Accepting an AI-suggested supplier registers a vendor too, so the two
   // write paths can't disagree about what counts as a known vendor.
   let suggested =
-    input.key === 'viscosity' ? canonicalViscosityOrThrow(sugg.value) : sugg.value
+    input.key === 'viscosity'
+      ? canonicalViscosityOrThrow(sugg.value)
+      : input.key === 'application'
+        ? canonicalApplication(sugg.value)
+        : sugg.value
   if (input.key === 'supplier' && suggested) {
     const resolved = await resolveOrCreateVendor(u.id, suggested)
     if (resolved) suggested = resolved.name
