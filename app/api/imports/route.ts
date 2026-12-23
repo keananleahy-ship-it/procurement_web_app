@@ -12,7 +12,7 @@ import {
   packFromName,
 } from '@/lib/uom'
 import { canonicalSku } from '@/lib/volume-match'
-import { canonicalCategory } from '@/lib/attributes'
+import { canonicalCategory, categoryImpliedAttributes } from '@/lib/attributes'
 
 // Large price lists (500+ rows) chunk into many sequential-ish AI extraction
 // waves; 700 rows measured ~110s for extraction alone, and the route also
@@ -271,7 +271,11 @@ export async function POST(req: NextRequest) {
         packSize: String(aligned.packSize),
         baseUnit,
         priceBasis,
-        category: canonicalCategory(r.category),
+        // Engine-oil sheet categories (HDEO, PCMO, ...) stay as-is on the
+        // staged row so the commit can derive application/formulation.
+        category: categoryImpliedAttributes(r.category)
+          ? r.category!.trim()
+          : canonicalCategory(r.category),
         unitPrice: toNumericString(r.unitPrice),
         // A delivered all-in price already includes freight, so force shipping
         // to 0 in that case; otherwise keep the extracted/estimated freight.

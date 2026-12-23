@@ -185,6 +185,10 @@ const CATEGORY_PATTERNS: { label: string; test: RegExp }[] = [
 const APPLICATION_PATTERNS: { label: string; test: RegExp }[] = [
   { label: 'Aviation', test: /AVIATION|\bAERO\b|\b5606\b/ },
   { label: 'Marine', test: /\bMARINE\b|OUTBOARD/ },
+  { label: 'Railroad', test: /RAILROAD|LOCOMOTIVE/ },
+  { label: 'Natural Gas Engine', test: /\bNGEO\b|NATURAL\s*GAS/ },
+  { label: 'Small Engine 2-Stroke', test: /\b2T\b|2-?\s*CYCLE|2-?\s*STROKE/ },
+  { label: 'Small Engine 4-Stroke', test: /\b4T\b|4-?\s*CYCLE|4-?\s*STROKE/ },
   {
     label: 'Food Grade',
     test: /FOOD\s*GRADE|\bFG\b|PURITY|WHITE\s*OIL|\bH1\b|\bNSF\b/,
@@ -419,6 +423,31 @@ const CATEGORY_ALIASES: Record<string, string> = {
   antifreeze: 'Antifreeze & Coolant',
 }
 
+type ImpliedAttributes = { application: string | null; subcategory: string | null }
+
+// Vendor-sheet categories that are really an Engine Oil application, sometimes
+// with the formulation baked into the name. Collapsing them to Engine Oil keeps
+// the duty and base oil as the lower hierarchy levels instead of losing them.
+const ENGINE_OIL_ALIASES: Record<string, ImpliedAttributes> = {}
+for (const [prefix, subcategory] of [
+  ['', null],
+  ['syn blend ', 'Synthetic Blend'],
+  ['synthetic ', 'Full Synthetic'],
+] as const) {
+  for (const [names, application] of [
+    [['hdeo', 'hdeo transport'], 'Heavy Duty Diesel'],
+    [['pcmo', 'pcmo consumer', 'passenger car motor oil'], 'Passenger Car'],
+    [['ngeo'], 'Natural Gas Engine'],
+    [['small engine 2t'], 'Small Engine 2-Stroke'],
+    [['small engine 4t'], 'Small Engine 4-Stroke'],
+    [['railroad'], 'Railroad'],
+  ] as const) {
+    for (const name of names) {
+      ENGINE_OIL_ALIASES[prefix + name] = { application, subcategory }
+    }
+  }
+}
+
 function categoryKey(value: string): string {
   return value
     .toLowerCase()
@@ -432,7 +461,18 @@ export function canonicalCategory(
 ): string | null {
   const trimmed = value?.trim()
   if (!trimmed) return null
-  return CATEGORY_ALIASES[categoryKey(trimmed)] ?? trimmed
+  const key = categoryKey(trimmed)
+  if (ENGINE_OIL_ALIASES[key]) return 'Engine Oil'
+  return CATEGORY_ALIASES[key] ?? trimmed
+}
+
+/** Application / formulation implied by a vendor category name, if any. */
+export function categoryImpliedAttributes(
+  value: string | null | undefined,
+): ImpliedAttributes | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  return ENGINE_OIL_ALIASES[categoryKey(trimmed)] ?? null
 }
 
 export function deriveCategory(name: string): string | null {
