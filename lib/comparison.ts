@@ -96,6 +96,7 @@ export type ProductComparison = {
   application: string | null
   subcategory: string | null
   viscosity: string | null
+  packageType: string | null
   unit: string | null
   baseUnit: string | null
   mixedPackSizes: boolean
@@ -533,6 +534,7 @@ const CLASSIFICATION_KEYS = [
   'application',
   'subcategory',
   'viscosity',
+  'packageType',
 ] as const
 type Classification = Record<(typeof CLASSIFICATION_KEYS)[number], string | null>
 
