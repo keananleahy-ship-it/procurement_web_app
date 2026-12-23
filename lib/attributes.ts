@@ -493,6 +493,24 @@ function categoryKey(value: string): string {
     .trim()
 }
 
+// Vendor categories like "Synthetic Auto Gear", "Syn Blend Open Gear Oil" or
+// "Industrial Grease Syn" are a formulation of the master category, not a
+// category of their own.
+function splitFormulationWord(
+  trimmed: string,
+): { rest: string; subcategory: string } | null {
+  const leading = /^(?:full\s+)?(?:synthetic|syn)(\s+blend)?[\s\-:,]+(.+)$/i.exec(
+    trimmed,
+  )
+  const trailing = leading
+    ? null
+    : /^(.+?)[\s\-,(]+(?:synthetic|syn)(\s*blend)?\)?$/i.exec(trimmed)
+  const blend = leading ? leading[1] : trailing?.[2]
+  const rest = (leading ? leading[2] : trailing?.[1])?.trim()
+  if (!rest || categoryKey(rest) === 'blend') return null
+  return { rest, subcategory: blend ? 'Synthetic Blend' : 'Full Synthetic' }
+}
+
 /** Trim a category and map known alternate spellings to the canonical label. */
 export function canonicalCategory(
   value: string | null | undefined,
@@ -502,7 +520,9 @@ export function canonicalCategory(
   const key = categoryKey(trimmed)
   const implied = IMPLYING_CATEGORY_ALIASES[key]
   if (implied) return implied.category
-  return CATEGORY_ALIASES[key] ?? trimmed
+  if (CATEGORY_ALIASES[key]) return CATEGORY_ALIASES[key]
+  const split = splitFormulationWord(trimmed)
+  return split ? canonicalCategory(split.rest) : trimmed
 }
 
 /** Application / formulation implied by a vendor category name, if any. */
@@ -511,10 +531,18 @@ export function categoryImpliedAttributes(
 ): ImpliedAttributes | null {
   const trimmed = value?.trim()
   if (!trimmed) return null
-  const implied = IMPLYING_CATEGORY_ALIASES[categoryKey(trimmed)]
-  return implied
-    ? { application: implied.application, subcategory: implied.subcategory }
-    : null
+  const key = categoryKey(trimmed)
+  const implied = IMPLYING_CATEGORY_ALIASES[key]
+  if (implied) {
+    return { application: implied.application, subcategory: implied.subcategory }
+  }
+  if (CATEGORY_ALIASES[key]) return null
+  const split = splitFormulationWord(trimmed)
+  if (!split) return null
+  return {
+    application: categoryImpliedAttributes(split.rest)?.application ?? null,
+    subcategory: split.subcategory,
+  }
 }
 
 const APPLICATION_ALIASES: Record<string, string> = {
