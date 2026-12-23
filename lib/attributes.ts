@@ -486,6 +486,18 @@ for (const name of [
     subcategory: null,
   }
 }
+for (const [names, application] of [
+  [['auto gear', 'auto gear oil', 'automotive gear', 'automotive gear oil'], 'Automotive'],
+  [['industrial gear', 'industrial gear oil', 'industrial gear oils'], 'Industrial'],
+] as const) {
+  for (const name of names) {
+    IMPLYING_CATEGORY_ALIASES[name] = {
+      category: 'Gear Oil',
+      application,
+      subcategory: null,
+    }
+  }
+}
 
 function categoryKey(value: string): string {
   return value
