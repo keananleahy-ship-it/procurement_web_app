@@ -29,7 +29,10 @@ import {
   AttributeGroupedList,
   type GroupItem,
 } from '@/components/attribute-grouped-list'
-import { COMPARE_ATTRIBUTES } from '@/lib/attributes'
+import {
+  COMPARE_ATTRIBUTES,
+  COMPARE_DEFAULT_GROUP_BY,
+} from '@/lib/attributes'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format'
 import {
   packFamily,
@@ -363,8 +366,8 @@ export function CompareView({
         <AttributeGroupedList
           items={groupItems}
           available={COMPARE_ATTRIBUTES}
-            defaultGroupBy={['category', 'application', 'subcategory']}
-            storageKey="compare-v2"
+            defaultGroupBy={COMPARE_DEFAULT_GROUP_BY}
+            storageKey="compare-v3"
           forceExpand={
             query.trim() !== '' || families.size > 0 || vendors.size > 0
           }
