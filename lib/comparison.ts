@@ -26,7 +26,7 @@ import {
   pricePerUnitFactor,
 } from '@/lib/uom'
 import { gallonsPerUnit, packFamily } from '@/lib/pack-family'
-import { eq, isNull } from 'drizzle-orm'
+import { eq, isNotNull, isNull } from 'drizzle-orm'
 import { cache } from 'react'
 
 export type PriceRow = {
@@ -96,6 +96,7 @@ export type ProductComparison = {
   application: string | null
   subcategory: string | null
   viscosity: string | null
+  packageType: string | null
   unit: string | null
   baseUnit: string | null
   mixedPackSizes: boolean
@@ -528,6 +529,63 @@ function stripTraits<T extends { traits: ProductTraits }>(
   return rest
 }
 
+const CLASSIFICATION_KEYS = [
+  'category',
+  'application',
+  'subcategory',
+  'viscosity',
+  'packageType',
+] as const
+type Classification = Record<(typeof CLASSIFICATION_KEYS)[number], string | null>
+
+// Products with at least one Catalog Validation sign-off.
+const loadSignedOffProductIds = cache(async (): Promise<Set<number>> => {
+  const rows = await db
+    .selectDistinct({ productId: purchaseVolumes.productId })
+    .from(purchaseVolumes)
+    .where(isNotNull(purchaseVolumes.validatedAt))
+  return new Set(
+    rows.map((r) => r.productId).filter((id): id is number => id !== null),
+  )
+})
+
+// A group can hold several products whose classifications disagree. Each level
+// takes the most common value among signed-off products, falling back to all
+// products, so a card files under the hierarchy reviewers confirmed.
+function classifyGroup(
+  offers: PriceRow[],
+  signedOff: Set<number>,
+): Classification {
+  const byProduct = new Map<number, PriceRow>()
+  for (const o of offers) if (!byProduct.has(o.productId)) byProduct.set(o.productId, o)
+  const all = [...byProduct.values()]
+  const reviewed = all.filter((p) => signedOff.has(p.productId))
+
+  const pick = (key: keyof Classification): string | null => {
+    for (const pool of [reviewed, all]) {
+      const counts = new Map<string, number>()
+      for (const p of pool) {
+        const v = p[key]?.trim()
+        if (v) counts.set(v, (counts.get(v) ?? 0) + 1)
+      }
+      let best: string | null = null
+      let bestCount = 0
+      for (const [v, n] of counts) {
+        if (n > bestCount || (n === bestCount && best !== null && v < best)) {
+          best = v
+          bestCount = n
+        }
+      }
+      if (best !== null) return best
+    }
+    return null
+  }
+
+  return Object.fromEntries(
+    CLASSIFICATION_KEYS.map((k) => [k, pick(k)]),
+  ) as Classification
+}
+
 const buildComparisonsCached = cache((key: string) =>
   buildComparisonsUncached(decodeTightness(key)),
 )
@@ -541,9 +599,10 @@ export function buildComparisons(
 async function buildComparisonsUncached(
   tightness: Tightness,
 ): Promise<ProductComparison[]> {
-  const [rows, volumes] = await Promise.all([
+  const [rows, volumes, signedOff] = await Promise.all([
     getAllRows(),
     loadVolumeMaps(tightness),
+    loadSignedOffProductIds(),
   ])
 
   const byKey = new Map<string, PriceRow[]>()
@@ -602,10 +661,7 @@ async function buildComparisonsUncached(
       displayName,
       productId: groupOffers[0].productId,
       productName: displayName,
-      category: groupOffers[0].category,
-      application: groupOffers[0].application,
-      subcategory: groupOffers[0].subcategory,
-      viscosity: groupOffers[0].viscosity,
+      ...classifyGroup(groupOffers, signedOff),
       unit: groupOffers[0].unit,
       baseUnit: ranked.baseUnit,
       mixedPackSizes:

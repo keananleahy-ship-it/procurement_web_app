@@ -37,10 +37,10 @@ export const ALL_ATTRIBUTES: AttributeDef[] = [
   { key: 'supplier', label: 'Vendor' },
   { key: 'brand', label: 'Brand' },
   { key: 'category', label: 'Category' },
-  { key: 'application', label: 'Application / Duty' },
+  { key: 'application', label: 'Application' },
   { key: 'subcategory', label: 'Formulation' },
   { key: 'viscosity', label: 'Viscosity' },
-  { key: 'packageType', label: 'Package size' },
+  { key: 'packageType', label: 'Packaging' },
   { key: 'performanceSpec', label: 'Performance spec' },
 ]
 
@@ -58,12 +58,21 @@ export const PRODUCT_DEFAULT_GROUP_BY: AttributeKey[] = [
   'packageType',
 ]
 
-// Compare compares suppliers/pack sizes side-by-side *inside* each card, and a
-// comparison row can span several brands, so all three are excluded here.
+// Compare compares suppliers side-by-side *inside* each card, and a comparison
+// row can span several brands, so both are excluded here. A card's packaging is
+// its majority package label (see classifyGroup in lib/comparison.ts).
 export const COMPARE_ATTRIBUTES: AttributeDef[] = ALL_ATTRIBUTES.filter(
-  (a) =>
-    a.key !== 'supplier' && a.key !== 'packageType' && a.key !== 'brand',
+  (a) => a.key !== 'supplier' && a.key !== 'brand',
 )
+
+// Compare's default drill-down: the full Catalog Validation hierarchy.
+export const COMPARE_DEFAULT_GROUP_BY: AttributeKey[] = [
+  'category',
+  'application',
+  'subcategory',
+  'viscosity',
+  'packageType',
+]
 
 // Label shown for items missing a value for the grouping attribute.
 export function emptyLabelFor(key: AttributeKey): string {

@@ -29,7 +29,10 @@ import {
   AttributeGroupedList,
   type GroupItem,
 } from '@/components/attribute-grouped-list'
-import { COMPARE_ATTRIBUTES } from '@/lib/attributes'
+import {
+  COMPARE_ATTRIBUTES,
+  COMPARE_DEFAULT_GROUP_BY,
+} from '@/lib/attributes'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/format'
 import {
   packFamily,
@@ -210,8 +213,8 @@ export function CompareView({
   }
 
   // Map each (filtered) comparison to a GroupItem the hierarchy nests by its
-  // own attributes. Supplier and package size stay *inside* each card (that's
-  // the whole point of Compare), so those two aren't offered as levels here.
+  // own attributes. Suppliers stay *inside* each card (that's the whole point
+  // of Compare), so supplier isn't offered as a level here.
   const groupItems = useMemo<GroupItem[]>(
     () =>
       filtered.map((c) => ({
@@ -221,6 +224,7 @@ export function CompareView({
           application: c.application,
           subcategory: c.subcategory,
           viscosity: c.viscosity,
+          packageType: c.packageType,
         },
         searchText: [c.displayName, c.category]
           .filter(Boolean)
@@ -363,8 +367,8 @@ export function CompareView({
         <AttributeGroupedList
           items={groupItems}
           available={COMPARE_ATTRIBUTES}
-            defaultGroupBy={['category', 'application', 'subcategory']}
-            storageKey="compare-v2"
+            defaultGroupBy={COMPARE_DEFAULT_GROUP_BY}
+            storageKey="compare-v4"
           forceExpand={
             query.trim() !== '' || families.size > 0 || vendors.size > 0
           }
