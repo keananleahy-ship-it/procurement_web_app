@@ -408,6 +408,33 @@ export function derivePackageType(name: string, packSize?: number): string | nul
   return null
 }
 
+// Category spellings from vendor sheets / earlier extractions that mean the
+// same thing as one of our CATEGORY_PATTERNS labels. Keys are lowercased with
+// non-alphanumerics collapsed (see categoryKey).
+const CATEGORY_ALIASES: Record<string, string> = {
+  'antifreeze automotive coolants': 'Antifreeze & Coolant',
+  'antifreeze automotive coolant': 'Antifreeze & Coolant',
+  'antifreeze coolants': 'Antifreeze & Coolant',
+  'antifreeze coolant': 'Antifreeze & Coolant',
+  antifreeze: 'Antifreeze & Coolant',
+}
+
+function categoryKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/** Trim a category and map known alternate spellings to the canonical label. */
+export function canonicalCategory(
+  value: string | null | undefined,
+): string | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  return CATEGORY_ALIASES[categoryKey(trimmed)] ?? trimmed
+}
+
 export function deriveCategory(name: string): string | null {
   const upper = name.toUpperCase()
   for (const c of CATEGORY_PATTERNS) {

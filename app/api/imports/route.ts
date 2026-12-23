@@ -12,6 +12,7 @@ import {
   packFromName,
 } from '@/lib/uom'
 import { canonicalSku } from '@/lib/volume-match'
+import { canonicalCategory } from '@/lib/attributes'
 
 // Large price lists (500+ rows) chunk into many sequential-ish AI extraction
 // waves; 700 rows measured ~110s for extraction alone, and the route also
@@ -270,7 +271,7 @@ export async function POST(req: NextRequest) {
         packSize: String(aligned.packSize),
         baseUnit,
         priceBasis,
-        category: r.category?.trim() || null,
+        category: canonicalCategory(r.category),
         unitPrice: toNumericString(r.unitPrice),
         // A delivered all-in price already includes freight, so force shipping
         // to 0 in that case; otherwise keep the extracted/estimated freight.
