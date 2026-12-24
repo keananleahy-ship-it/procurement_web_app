@@ -26,6 +26,7 @@ import {
   pricePerUnitFactor,
 } from '@/lib/uom'
 import { gallonsPerUnit, packFamily } from '@/lib/pack-family'
+import { resolvePack } from '@/lib/pack-resolve'
 import { eq, isNotNull, isNull } from 'drizzle-orm'
 import { cache } from 'react'
 
@@ -261,12 +262,25 @@ async function loadAllRows(): Promise<
       .filter((r) => r.matchStatus !== 'excluded')
       .map((r) => {
         const rawPackSize = Number(r.packSize ?? 1)
-        const packSize = rawPackSize > 0 ? rawPackSize : 1
-        const isPerBaseUnit = isPerBaseUnitPrice({
+        const storedPackSize = rawPackSize > 0 ? rawPackSize : 1
+        const resolved = resolvePack({
+          name: r.productName,
+          category: r.category,
+          vendorName: r.vendorName,
           unit: r.unit,
           baseUnit: r.baseUnit,
+          packSize: storedPackSize,
           storedBasis: r.priceBasis,
+          unitPrice: Number(r.unitPrice ?? 0),
         })
+        const packSize = resolved?.packSize ?? storedPackSize
+        const isPerBaseUnit =
+          resolved?.perBaseUnit ??
+          isPerBaseUnitPrice({
+            unit: r.unit,
+            baseUnit: r.baseUnit,
+            storedBasis: r.priceBasis,
+          })
         // Per-base quotes are scaled up to per-selling-unit so freight and
         // landed-cost math stays consistent; dividing by packSize recovers it.
         const priceScale = isPerBaseUnit ? packSize : 1
@@ -328,7 +342,7 @@ async function loadAllRows(): Promise<
           landedUnitCost,
           packSize,
           packageType: r.packageType ?? null,
-          baseUnit: r.baseUnit ?? r.unit ?? null,
+          baseUnit: resolved?.baseUnit ?? r.baseUnit ?? r.unit ?? null,
           unitMismatch: false,
           comparable: true,
           pricePerBaseUnit,

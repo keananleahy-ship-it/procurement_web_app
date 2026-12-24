@@ -205,7 +205,13 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
   ])
 
   const offersByProduct = new Map<number, Map<number | null, Offer[]>>()
+  // Offers carry the pack as resolved from the description; paid costs must
+  // be read against the same pack or the restates below double-correct.
+  const offerPack = new Map<number, { packSize: number; baseUnit: string | null }>()
   for (const p of priceRows) {
+    if (!offerPack.has(p.productId)) {
+      offerPack.set(p.productId, { packSize: p.packSize || 1, baseUnit: p.baseUnit })
+    }
     const perBase = p.unitPrice / (p.packSize || 1)
     if (!(perBase > 0)) continue
     let perLoc = offersByProduct.get(p.productId)
@@ -257,14 +263,15 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
     if (!offers && !slots) continue
 
     const packRaw = num(p.packSize)
-    const packSize = packRaw > 0 ? packRaw : 1
+    const resolvedPack = offerPack.get(p.id)
+    const packSize = resolvedPack?.packSize ?? (packRaw > 0 ? packRaw : 1)
     const base = {
       productId: p.id,
       name: p.name,
       sku: p.vendorPartNumber ?? p.sku,
       category: p.category,
       packageType: p.packageType,
-      baseUnit: p.baseUnit ?? p.unit,
+      baseUnit: resolvedPack?.baseUnit ?? p.baseUnit ?? p.unit,
       packSize,
     }
     const container = containerGallons({ ...base, name: p.name })
