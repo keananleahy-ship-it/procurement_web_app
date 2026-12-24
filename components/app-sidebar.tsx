@@ -19,6 +19,7 @@ import {
   Users,
   BarChart3,
   PiggyBank,
+  ReceiptText,
   ClipboardCheck,
   Database,
   Wrench,
@@ -34,6 +35,7 @@ const primaryNav: NavItem[] = [
   { href: '/opportunities', label: 'Buying Opportunities', icon: Target },
   { href: '/compare', label: 'Compare Products', icon: GitCompareArrows },
   { href: '/savings', label: 'Savings Opportunities', icon: PiggyBank },
+  { href: '/billing-audit', label: 'Billing Audit', icon: ReceiptText },
   { href: '/volumes', label: 'Purchase Volumes', icon: BarChart3 },
   { href: '/validation', label: 'Catalog Validation', icon: ClipboardCheck },
 ]
