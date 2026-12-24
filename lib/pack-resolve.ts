@@ -79,6 +79,65 @@ export function resolvePack(p: PackInput): ResolvedPack | null {
   return { packSize: round(gallons), baseUnit: 'gallon', perBaseUnit }
 }
 
+// Purchase feeds (Snowflake Midwest especially) sometimes report a container
+// product in containers: "43" totes at $4,811 each instead of 11,814 gal at
+// $17.51. When the paid cost is impossible per gallon but plausible per
+// container, restate volume and costs in gallons.
+type PurchaseInput = {
+  name: string | null
+  category: string | null
+  productBaseUnit: string | null
+  packSize: number | string | null
+  annualVolume: number
+  baselineUnitCost: number | null
+  lastUnitCost?: number | null
+}
+
+export type ResolvedPurchase = {
+  annualVolume: number
+  baselineUnitCost: number | null
+  lastUnitCost: number | null
+  restated: boolean
+}
+
+const MIN_CONTAINER_GALLONS = 2
+
+function containerGallons(p: PurchaseInput): number | null {
+  const fromName = packFromName(p.name)
+  if (fromName) {
+    const toGallon = pricePerUnitFactor(fromName.baseUnit, 'gallon')
+    if (toGallon) return fromName.packSize / toGallon
+  }
+  const stored = p.packSize != null ? Number(p.packSize) : NaN
+  if (Number.isFinite(stored) && normalizeUom(p.productBaseUnit) === 'gallon') return stored
+  return null
+}
+
+export function resolvePurchase(p: PurchaseInput): ResolvedPurchase {
+  const asStored: ResolvedPurchase = {
+    annualVolume: p.annualVolume,
+    baselineUnitCost: p.baselineUnitCost,
+    lastUnitCost: p.lastUnitCost ?? null,
+    restated: false,
+  }
+  if (/grease/i.test(p.category ?? '') || isWeight(p.productBaseUnit)) return asStored
+  const gallons = containerGallons(p)
+  if (gallons == null || !(gallons >= MIN_CONTAINER_GALLONS)) return asStored
+
+  const perContainer = (cost: number | null) =>
+    cost != null && cost > 0 && !plausible(cost) && plausible(cost / gallons)
+  const decider = p.baselineUnitCost ?? p.lastUnitCost ?? null
+  if (!perContainer(decider)) return asStored
+
+  const restate = (cost: number | null) => (perContainer(cost) ? cost! / gallons : cost)
+  return {
+    annualVolume: p.annualVolume * gallons,
+    baselineUnitCost: restate(p.baselineUnitCost),
+    lastUnitCost: restate(p.lastUnitCost ?? null),
+    restated: true,
+  }
+}
+
 function round(n: number) {
   return Math.round(n * 10000) / 10000
 }
