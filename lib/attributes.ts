@@ -427,7 +427,13 @@ const CATEGORY_ALIASES: Record<string, string> = {
   'hydraulic oils': 'Hydraulic Fluid',
   'hydraulic fluids': 'Hydraulic Fluid',
   'transmission fluids': 'Transmission Fluid',
-}
+  powertran: 'Transmission Fluid',
+  'food grade': 'Food Grade Lubricant',
+  'food grade lubricants': 'Food Grade Lubricant',
+  compressor: 'Compressor Fluid',
+  'compressor fluids': 'Compressor Fluid',
+  'compressor oil': 'Compressor Fluid',
+  }
 
 type ImpliedAttributes = { application: string | null; subcategory: string | null }
 
