@@ -19,6 +19,7 @@ import {
   type SheetPricingUnit,
 } from '@/lib/sheet-uom'
 import { canonicalCategory, categoryImpliedAttributes } from '@/lib/attributes'
+import { isDiscontinuedName, parseStructuredSheet } from '@/lib/structured-sheet'
 
 // Large price lists (500+ rows) chunk into many sequential-ish AI extraction
 // waves; 700 rows measured ~110s for extraction alone, and the route also
@@ -175,6 +176,7 @@ export async function POST(req: NextRequest) {
   // Parse + AI-extract structured rows.
   let extraction
   let sheetUnits = new Map<string, SheetPricingUnit>()
+  let structured = false
   try {
     if (isPdf) {
       extraction = await extractPriceRows({
@@ -184,11 +186,10 @@ export async function POST(req: NextRequest) {
       })
     } else {
       const wb = XLSX.read(buffer, { type: 'buffer' })
-      sheetUnits = sheetPricingUnits(
-        wb.SheetNames.map((n) =>
-          XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n], { header: 1, raw: false }),
-        ),
+      const sheetRows = wb.SheetNames.map((n) =>
+        XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n], { header: 1, raw: false }),
       )
+      sheetUnits = sheetPricingUnits(sheetRows)
       const text = workbookToText(wb)
       if (!text.trim()) {
         return NextResponse.json(
@@ -199,7 +200,19 @@ export async function POST(req: NextRequest) {
           { status: 422 },
         )
       }
-      extraction = await extractPriceRows({ kind: 'text', text })
+      const parsed = parseStructuredSheet(sheetRows)
+      if (parsed) {
+        structured = true
+        // The table is read directly; the AI only names the document vendor,
+        // from a short sample, so a long sheet is never truncated.
+        const sample = text.split('\n').slice(0, parsed.headerRowIndex + 40).join('\n')
+        const vendor = await extractPriceRows({ kind: 'text', text: sample })
+          .then((r) => r.defaultVendorName ?? null)
+          .catch(() => null)
+        extraction = { defaultVendorName: vendor, rows: parsed.rows }
+      } else {
+        extraction = await extractPriceRows({ kind: 'text', text })
+      }
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -218,7 +231,9 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const rows = (extraction.rows ?? []).filter((r) => r.productName?.trim())
+  const rows = (extraction.rows ?? []).filter(
+    (r) => r.productName?.trim() && !isDiscontinuedName(r.productName),
+  )
   const fileType = isPdf ? 'pdf' : 'xls'
 
   // The vendor to fall back to for rows without their own detected vendor. An
@@ -249,8 +264,12 @@ export async function POST(req: NextRequest) {
     await db.insert(importRows).values(
       rows.map((r) => {
         const unit = r.unit?.trim() || null
-        const fromName = packFromName(r.productName)
-        const aligned = alignPackToPricingUnit({
+        // Rows read from the sheet's own UOM/Packaging columns are already
+        // resolved; the name-based heuristics below are for AI-extracted rows.
+        const fromName = structured ? null : packFromName(r.productName)
+        const aligned = structured
+          ? { baseUnit: r.baseUnit ?? null, packSize: r.packSize ?? 1 }
+          : alignPackToPricingUnit({
           unit,
           baseUnit:
             fromName?.baseUnit ?? (r.baseUnit?.trim() || r.unit?.trim() || null),
@@ -258,7 +277,9 @@ export async function POST(req: NextRequest) {
             fromName?.packSize ?? (r.packSize && r.packSize > 0 ? r.packSize : 1),
         })
         // The sheet's own Per/UoM column, when present, beats the AI guess.
-        const stated = applySheetPricingUnit({
+        const stated = structured
+          ? null
+          : applySheetPricingUnit({
           productName: r.productName,
           baseUnit: aligned.baseUnit,
           packSize: aligned.packSize,
@@ -270,8 +291,9 @@ export async function POST(req: NextRequest) {
         // "each", so a per-gallon quote is stored 'base' while a 12-pack priced
         // "each" stays 'pack' (a case price to be divided). An explicit 'base'
         // from extraction always wins.
-        const priceBasis =
-          stated ||
+        const priceBasis = structured
+          ? r.priceBasis ?? 'pack'
+          : stated ||
           isPerBaseUnitPrice({
             unit,
             baseUnit,
