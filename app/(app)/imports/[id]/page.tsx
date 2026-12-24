@@ -3,7 +3,8 @@ import { PageHeader } from '@/components/page-header'
 import { ImportReview } from '@/components/import-review'
 import { getImportWithRows } from '@/app/actions/imports'
 import { getLocations } from '@/app/actions/locations'
-import { importLocationLabel } from '@/lib/import-locations'
+import { importLocationIds, importLocationLabel } from '@/lib/import-locations'
+import { getSheetVendorFreight } from '@/app/actions/import-freight'
 
 export default async function ImportReviewPage({
   params,
@@ -20,7 +21,11 @@ export default async function ImportReviewPage({
   // Already-processed imports have nothing to review.
   if (data.import.status !== 'pending') redirect('/imports')
 
-  const locations = await getLocations()
+  const [locations, sheetFreight] = await Promise.all([
+    getLocations(),
+    getSheetVendorFreight(importId),
+  ])
+  const singleLocation = importLocationIds(data.import).length === 1
   const locationName =
     importLocationLabel(
       data.import,
@@ -38,6 +43,7 @@ export default async function ImportReviewPage({
           id: data.import.id,
           fileName: data.import.fileName,
           locationName,
+          singleLocation,
           effectiveDate: data.import.effectiveDate,
           status: data.import.status,
         }}
@@ -58,6 +64,7 @@ export default async function ImportReviewPage({
           baseUnit: r.baseUnit,
           include: r.include,
         }))}
+        sheetFreight={sheetFreight}
       />
     </>
   )

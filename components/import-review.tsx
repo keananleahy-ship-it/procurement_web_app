@@ -31,6 +31,8 @@ import {
 } from '@/components/ui/select'
 import { Check, X, Trash2, CheckCircle2, Loader2, HelpCircle } from 'lucide-react'
 import { formatDate } from '@/lib/format'
+import { ImportFreightPanel } from '@/components/import-freight-panel'
+import type { SheetVendorFreight } from '@/app/actions/import-freight'
 
 export type StagingRow = {
   id: number
@@ -54,6 +56,7 @@ type ImportMeta = {
   id: number
   fileName: string
   locationName: string | null
+  singleLocation: boolean
   effectiveDate: string | null
   status: string
 }
@@ -67,9 +70,11 @@ const FREIGHT_LABELS: Record<string, string> = {
 export function ImportReview({
   meta,
   rows: initialRows,
+  sheetFreight,
 }: {
   meta: ImportMeta
   rows: StagingRow[]
+  sheetFreight: SheetVendorFreight[]
 }) {
   const router = useRouter()
   const [rows, setRows] = useState(initialRows)
@@ -289,6 +294,23 @@ export function ImportReview({
           </div>
         </div>
       )}
+
+      <ImportFreightPanel
+        importId={meta.id}
+        locationName={meta.locationName}
+        singleLocation={meta.singleLocation}
+        vendors={sheetFreight}
+        onApplied={(updated) => {
+          const byId = new Map(updated.map((u) => [u.id, u.shippingCost]))
+          setRows((prev) =>
+            prev.map((r) =>
+              byId.has(r.id)
+                ? { ...r, shippingCost: byId.get(r.id)!, freightEstimated: true }
+                : r,
+            ),
+          )
+        }}
+      />
 
       {error && (
         <p className="text-sm text-destructive" role="alert">
