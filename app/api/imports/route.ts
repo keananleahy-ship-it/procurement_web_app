@@ -12,6 +12,12 @@ import {
   packFromName,
 } from '@/lib/uom'
 import { canonicalSku } from '@/lib/volume-match'
+import {
+  applySheetPricingUnit,
+  sheetPricingUnits,
+  sheetSkuKey,
+  type SheetPricingUnit,
+} from '@/lib/sheet-uom'
 import { canonicalCategory, categoryImpliedAttributes } from '@/lib/attributes'
 
 // Large price lists (500+ rows) chunk into many sequential-ish AI extraction
@@ -168,6 +174,7 @@ export async function POST(req: NextRequest) {
 
   // Parse + AI-extract structured rows.
   let extraction
+  let sheetUnits = new Map<string, SheetPricingUnit>()
   try {
     if (isPdf) {
       extraction = await extractPriceRows({
@@ -177,6 +184,11 @@ export async function POST(req: NextRequest) {
       })
     } else {
       const wb = XLSX.read(buffer, { type: 'buffer' })
+      sheetUnits = sheetPricingUnits(
+        wb.SheetNames.map((n) =>
+          XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[n], { header: 1, raw: false }),
+        ),
+      )
       const text = workbookToText(wb)
       if (!text.trim()) {
         return NextResponse.json(
@@ -245,19 +257,28 @@ export async function POST(req: NextRequest) {
           packSize:
             fromName?.packSize ?? (r.packSize && r.packSize > 0 ? r.packSize : 1),
         })
-        const baseUnit = aligned.baseUnit
+        // The sheet's own Per/UoM column, when present, beats the AI guess.
+        const stated = applySheetPricingUnit({
+          productName: r.productName,
+          baseUnit: aligned.baseUnit,
+          packSize: aligned.packSize,
+          sheet: sheetUnits.get(sheetSkuKey(r.sku)),
+        })
+        const baseUnit = stated?.baseUnit ?? aligned.baseUnit
         // Record whether the price is already per base unit. The shared helper
         // normalizes UOM synonyms (gal/USG) and excludes count units like
         // "each", so a per-gallon quote is stored 'base' while a 12-pack priced
         // "each" stays 'pack' (a case price to be divided). An explicit 'base'
         // from extraction always wins.
-        const priceBasis = isPerBaseUnitPrice({
-          unit,
-          baseUnit,
-          storedBasis: r.priceBasis,
-        })
-          ? 'base'
-          : 'pack'
+        const priceBasis =
+          stated ||
+          isPerBaseUnitPrice({
+            unit,
+            baseUnit,
+            storedBasis: r.priceBasis,
+          })
+            ? 'base'
+            : 'pack'
         // An explicit document-level freight choice wins; otherwise use the
         // per-row extracted terms.
         const rowFreight = userFreightTerms ?? normalizeFreight(r.freightTerms)
@@ -267,8 +288,8 @@ export async function POST(req: NextRequest) {
         productName: r.productName.trim(),
         vendorName: r.vendorName?.trim() || defaultVendorName,
         sku: canonicalSku(r.sku),
-        unit,
-        packSize: String(aligned.packSize),
+        unit: stated?.unit ?? unit,
+        packSize: String(stated?.packSize ?? aligned.packSize),
         baseUnit,
         priceBasis,
         // Engine-oil sheet categories (HDEO, PCMO, ...) stay as-is on the
