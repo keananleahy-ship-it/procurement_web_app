@@ -170,20 +170,82 @@ export function alignPackToPricingUnit(args: {
 // inconsistent across identical name patterns.
 const NAME_PACK_RE = /(?:^|[_\s])(\d+)\s*[*x×]\s*(\d+(?:\.\d+)?)\s*([a-z]+)(?=$|[_\s])/i
 
-export function packFromName(
-  name: string | null | undefined,
-): { packSize: number; baseUnit: string; containers: number } | null {
-  const m = (name ?? '').match(NAME_PACK_RE)
-  if (!m) return null
-  const count = Number(m[1])
-  const size = Number(m[2])
-  const unit = m[3]
+// Purchasing-system and distributor descriptions use other conventions:
+//   "6/1QT CASE-…", "3/5QT", "6/1 QTS", "3/1GAL", "1/55 G"  -> count / size unit
+//   "3/1 CASE-…"                                           -> count x 1 gal
+//   "… 1/55", "1/275", "1/330"                             -> one drum / tote (gal)
+//   "275 TOTE-…", "330 WC", "330G WC"                       -> tote size in gal
+//   "RLO,…,5 G", "16 G", "55G", "6 GAL", "975L", "5QT"     -> one container
+//   "DRUM-…", "…DRU", "PAIL-…", "T/T", "TOTE", "BULK"       -> nominal container
+const VOLUME_UNIT = 'QTS?|QUARTS?|GALS?|GALLONS?|G|UGL|USG|L|LTR|LITERS?|LITRES?'
+const SLASH_PACK_RE = new RegExp(
+  `(?:^|[^\\w.])(\\d{1,2})\\s*\\/\\s*(\\d+(?:\\.\\d+)?)\\s*(${VOLUME_UNIT})(?![a-z0-9])`,
+  'i',
+)
+const GALLON_CASE_RE = /(?:^|[^\w.])([2-4])\s*\/\s*1\s+CASE\b/i
+const BARE_BULK_PACK_RE = /(?:^|[^\w.])1\s*\/\s*(55|275|330)(?![\w.])/
+const TOTE_SIZE_RE = /(?:^|[^\w.])(275|330)\s*G?\s*(TOTE|WC|T\/T|IBC)\b/i
+// Lookbehind keeps viscosity grades ("5W-30 G", "10W/40 L") from reading as sizes.
+const SINGLE_CONTAINER_RE = new RegExp(
+  `(?<![wW][-/])(?:^|[^\\w./])(\\d+(?:\\.\\d+)?)\\s*(${VOLUME_UNIT})(?![a-z0-9])`,
+  'i',
+)
+const DRUM_RE = /\bDRUM\b|\bDRM\b|DRU$|_DRU\b/i
+const PAIL_RE = /\bPAIL\b/i
+const TOTE_RE = /\bT\/T\b|\bTOTE\b|\bWC\b|\bIBC\b/i
+const BULK_RE = /\bBULK\b/i
+// Greases and other weight-sold goods use pails/drums/kegs measured in pounds,
+// so a container word or bare number never implies gallons for them.
+const WEIGHT_GOODS_RE = /\b(GREASE|GRS|NLGI|MULTIPLEX|MOLY|LBS?|\d+\s*#)\b|\d#/i
+
+type NamePack = { packSize: number; baseUnit: string; containers: number }
+
+// In descriptions "G" is gallons (never grams) and quarts are often plural.
+function descriptionUnit(raw: string): string {
+  const u = raw.toLowerCase()
+  if (u === 'g') return 'gal'
+  if (u === 'qts' || u === 'quarts') return 'qt'
+  return u
+}
+
+function namePack(count: number, size: number, unit: string): NamePack | null {
   if (!(count > 0) || !(size > 0) || !isMeasureUom(unit)) return null
   return {
     packSize: Math.round(count * size * 10000) / 10000,
     baseUnit: normalizeUom(unit),
     containers: count,
   }
+}
+
+export function packFromName(
+  name: string | null | undefined,
+): NamePack | null {
+  const text = (name ?? '').trim()
+  if (text === '') return null
+
+  const sap = text.match(NAME_PACK_RE)
+  if (sap) return namePack(Number(sap[1]), Number(sap[2]), sap[3])
+
+  if (WEIGHT_GOODS_RE.test(text)) return null
+
+  const slash = text.match(SLASH_PACK_RE)
+  if (slash && Number(slash[1]) <= 48) {
+    return namePack(Number(slash[1]), Number(slash[2]), descriptionUnit(slash[3]))
+  }
+  const gallonCase = text.match(GALLON_CASE_RE)
+  if (gallonCase) return namePack(Number(gallonCase[1]), 1, 'gal')
+  const bare = text.match(BARE_BULK_PACK_RE)
+  if (bare) return namePack(1, Number(bare[1]), 'gal')
+  const tote = text.match(TOTE_SIZE_RE)
+  if (tote) return namePack(1, Number(tote[1]), 'gal')
+  const single = text.match(SINGLE_CONTAINER_RE)
+  if (single) return namePack(1, Number(single[1]), descriptionUnit(single[2]))
+
+  if (DRUM_RE.test(text)) return namePack(1, 55, 'gal')
+  if (PAIL_RE.test(text)) return namePack(1, 5, 'gal')
+  if (TOTE_RE.test(text)) return namePack(1, 330, 'gal')
+  if (BULK_RE.test(text)) return namePack(1, 1, 'gal')
+  return null
 }
 
 // Container words: a price quoted per one of these is per that whole
