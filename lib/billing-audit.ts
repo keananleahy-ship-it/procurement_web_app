@@ -30,6 +30,8 @@ export type AuditRow = {
   containerSize: number | null
   // the sheet listed a drum/pail price and it was divided to per unit
   offerPerContainer: boolean
+  // cost was reported per quart on a gallon-based product and multiplied by 4
+  paidPerQuart: boolean
   annualVolume: number | null
   spend: number | null
   // --- the vendor's price sheet (per base unit, before freight) ---
@@ -133,6 +135,32 @@ function reconcileContainer(paid: number, offer: number, size: number) {
   return null
 }
 
+// "6/1QT CASE-…" and "… 6*1qt" lines: a case of N one-quart bottles.
+function quartsPerCase(name: string): number | null {
+  const m = name.match(/(?<![\d.])(\d{1,2})\s*[/*]\s*1\s*-?\s*(?:QT|QUART)S?\b/i)
+  const n = m ? Number(m[1]) : NaN
+  return n >= 2 && n <= 48 ? n : null
+}
+
+const GALLON_UNITS = /^(?:gal|gallons?|ugl|usg|ug6)$/i
+
+// Snowflake reports quart-case cost per quart, while sheets price either the
+// whole case (pack 1 products) or the gallon (pack 1.5 gal products).
+function reconcileQuartCase(paid: number, offer: number, quarts: number, baseUnit: string | null, packSize: number) {
+  const band = Math.log(1.35)
+  const r = Math.log(paid / offer)
+  if (Math.abs(r) < Math.log(1.5)) return null
+  const gallonBased = GALLON_UNITS.test((baseUnit ?? '').trim()) && Math.abs(packSize - quarts / 4) < 0.01
+  if (gallonBased) {
+    if (Math.abs(r + Math.log(4)) < band) return { paid: paid * 4, offer, side: 'paid_per_quart' as const }
+    return null
+  }
+  if (packSize > 1.5) return null
+  if (Math.abs(r + Math.log(quarts)) < band) return { paid, offer: offer / quarts, side: 'offer' as const }
+  if (Math.abs(r - Math.log(quarts)) < band) return { paid: paid / quarts, offer, side: 'paid' as const }
+  return null
+}
+
 export async function buildBillingAudit(): Promise<AuditRow[]> {
   const [prods, priceRows, volumeRows] = await Promise.all([
     db.select().from(products),
@@ -215,6 +243,7 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
       packSize,
     }
     const container = containerGallons({ ...base, name: p.name })
+    const quarts = container ? null : quartsPerCase(p.name)
 
     for (const [locationId, slot] of slots ?? []) {
       const local = offers?.get(locationId)
@@ -230,6 +259,8 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
       let perContainer = false
       let offerPrice = offer?.perBase ?? null
       let offerPerContainer = false
+      let offerDivisor: number | null = null
+      let paidPerQuart = false
       let volumeFactor = 1
       if (paid != null && offer) {
         const n = normalizePaid(paid, offer.perBase, packSize)
@@ -245,6 +276,21 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
           } else if (c?.side === 'offer') {
             offerPrice = c.offer
             offerPerContainer = true
+          }
+        } else if (quarts) {
+          const q = reconcileQuartCase(paid, offer.perBase, quarts, base.baseUnit, packSize)
+          if (q?.side === 'offer') {
+            offerPrice = q.offer
+            offerPerContainer = true
+            offerDivisor = quarts
+          } else if (q?.side === 'paid') {
+            paid = q.paid
+            perContainer = true
+            volumeFactor = quarts
+          } else if (q?.side === 'paid_per_quart') {
+            paid = q.paid
+            paidPerQuart = true
+            volumeFactor = 0.25
           }
         }
       }
@@ -268,8 +314,13 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
         paidDate: slot.last?.date ?? null,
         paidBasis,
         paidPerContainer: perContainer,
-        containerSize: perContainer ? volumeFactor : offerPerContainer ? (container?.size ?? null) : null,
+        containerSize: perContainer
+          ? volumeFactor
+          : offerPerContainer
+            ? (offerDivisor ?? container?.size ?? null)
+            : null,
         offerPerContainer,
+        paidPerQuart,
         annualVolume: slot.volume,
         spend: paid != null ? paid * volumeBase : null,
         offer: offerPrice,
@@ -301,6 +352,7 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
         paidPerContainer: false,
         containerSize: null,
         offerPerContainer: false,
+        paidPerQuart: false,
         annualVolume: null,
         spend: null,
         offer: offer.perBase,

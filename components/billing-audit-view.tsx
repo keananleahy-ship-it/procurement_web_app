@@ -326,6 +326,7 @@ function AuditTableRow({ row: r }: { row: AuditRow }) {
             <span className="text-xs text-muted-foreground">
               {r.paidBasis === 'last' ? `Last ${formatDate(r.paidDate)}` : 'Period avg'}
                   {r.paidPerContainer && ` · per ${r.packageType?.toLowerCase() ?? 'pack'} / ${formatNumber(Math.round((r.containerSize ?? r.packSize) * 100) / 100)}`}
+                  {r.paidPerQuart && ' · per qt × 4'}
             </span>
           </div>
         ) : (
