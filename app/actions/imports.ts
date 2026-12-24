@@ -16,7 +16,7 @@ import { del } from '@vercel/blob'
 import { revalidatePath } from 'next/cache'
 import { vendorIdentityKey } from '@/lib/vendors-registry'
 import { importLocationIds } from '@/lib/import-locations'
-import { canonicalCategory, categoryImpliedAttributes } from '@/lib/attributes'
+import { canonicalCategory, categoryImpliedAttributes, deriveViscosity } from '@/lib/attributes'
 
 export async function getImports() {
   await requireUser()
@@ -177,6 +177,7 @@ async function resolveProductId(
       category: canonicalCategory(category),
       application: categoryImpliedAttributes(category)?.application ?? null,
       subcategory: categoryImpliedAttributes(category)?.subcategory ?? null,
+      viscosity: deriveViscosity(name, canonicalCategory(category)),
       // No customer part number is known yet; the vendor code stands in until
       // a purchase pull links the item.
       sku: code,
