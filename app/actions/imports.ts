@@ -177,7 +177,7 @@ async function resolveProductId(
       category: canonicalCategory(category),
       application: categoryImpliedAttributes(category)?.application ?? null,
       subcategory: categoryImpliedAttributes(category)?.subcategory ?? null,
-      viscosity: deriveViscosity(name),
+      viscosity: deriveViscosity(name, canonicalCategory(category)),
       // No customer part number is known yet; the vendor code stands in until
       // a purchase pull links the item.
       sku: code,

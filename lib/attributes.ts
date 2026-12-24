@@ -631,9 +631,14 @@ export function sameFoodGradeSegment(
   return isFoodGrade(a) === isFoodGrade(b)
 }
 
-export function deriveViscosity(name: string): string | null {
+// A number in a grease name (e.g. "MULTIPLEX 220", "FM 100 GRS #2") is the
+// base-oil viscosity, not the product's grade, so greases are never filled.
+const GREASE_NAME = /\b(GREASE|GRS|NLGI|MULTIPLEX|MOLY)\b/i
+
+export function deriveViscosity(name: string, category?: string | null): string | null {
+  if (category === 'Grease' || GREASE_NAME.test(name)) return null
   return viscosityFromName(name)
-}
+  }
 
 // Product categories that are inherently industrial-plant lubricants. When a
 // name carries no more-specific application signal, membership in one of these
