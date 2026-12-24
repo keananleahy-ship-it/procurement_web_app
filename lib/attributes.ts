@@ -427,7 +427,8 @@ const CATEGORY_ALIASES: Record<string, string> = {
   'hydraulic oils': 'Hydraulic Fluid',
   'hydraulic fluids': 'Hydraulic Fluid',
   'transmission fluids': 'Transmission Fluid',
-}
+  powertran: 'Transmission Fluid',
+  }
 
 type ImpliedAttributes = { application: string | null; subcategory: string | null }
 
