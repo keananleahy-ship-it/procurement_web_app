@@ -144,6 +144,20 @@ function quartsPerCase(name: string): number | null {
 
 const GALLON_UNITS = /^(?:gal|gallons?|ugl|usg|ug6)$/i
 
+// Gallons in a multi-gallon case. "3/1 CASE-ROTELLA…", "…3/1GAL", "…3/1G" and
+// "…6x1ugl" are N one-gallon jugs; P66's bare ",12/1" lines are 12 quarts.
+const JUG_CASE = /(?<![\d.])(\d{1,2})\s*[/*xX]\s*1\s*-?\s*(?:CASE|GAL(?:LON)?S?|G|UGL|UG6|USG)\b/i
+
+function gallonsPerCase(name: string): number | null {
+  const jugs = name.match(JUG_CASE)
+  if (jugs) {
+    const n = Number(jugs[1])
+    return n >= 2 && n <= 12 ? n : null
+  }
+  const quarts = name.match(/,\s*(6|12|24)\s*\/\s*1\s*(?:,|$)/)
+  return quarts ? Number(quarts[1]) / 4 : null
+}
+
 // Snowflake reports quart-case cost per quart, while sheets price either the
 // whole case (pack 1 products) or the gallon (pack 1.5 gal products).
 function reconcileQuartCase(paid: number, offer: number, quarts: number, baseUnit: string | null, packSize: number) {
@@ -244,6 +258,7 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
     }
     const container = containerGallons({ ...base, name: p.name })
     const quarts = container ? null : quartsPerCase(p.name)
+    const caseGallons = container || quarts || packSize > 1.5 ? null : gallonsPerCase(p.name)
 
     for (const [locationId, slot] of slots ?? []) {
       const local = offers?.get(locationId)
@@ -291,6 +306,24 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
             paid = q.paid
             paidPerQuart = true
             volumeFactor = 0.25
+          }
+        } else if (caseGallons) {
+          let g = reconcileContainer(paid, offer.perBase, caseGallons)
+          // Shell and Citgo price "3/1 CASE" lines per case. When paid is well
+          // below the sheet and the per-gallon sheet is the closer reading,
+          // treat the sheet as per case even if the result is not a match.
+          const r = Math.log(paid / offer.perBase)
+          if (!g && JUG_CASE.test(p.name) && r < -Math.log(1.35) && Math.abs(r + Math.log(caseGallons)) < Math.abs(r)) {
+            g = { paid, offer: offer.perBase / caseGallons, side: 'offer' }
+          }
+          if (g?.side === 'offer') {
+            offerPrice = g.offer
+            offerPerContainer = true
+            offerDivisor = caseGallons
+          } else if (g?.side === 'paid') {
+            paid = g.paid
+            perContainer = true
+            volumeFactor = caseGallons
           }
         }
       }
