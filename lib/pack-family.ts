@@ -112,14 +112,23 @@ const PACKAGE_TYPE_FAMILY: Record<string, PackFamilyId> = {
   tote: 'totes',
 }
 
-function containerFromLabel(hint?: PackHint): PackFamilyId | null {
+// A 55 gal container named by size rather than the word "drum": "55 GAL …",
+// "…55GAL", "1/55", SAP "1*55ugl". The lookbehind skips ranges like "15-55 GAL"
+// and decimals like "5.55 gal".
+const DRUM_SIZE_PATTERN =
+  /(?<![\d.\-/*])55\s*-?\s*(?:GAL(?:LONS?|L)?|GL|G|UGL|USG)\b|\b1\s*[/*]\s*55(?:\s*(?:GAL|G|UGL|USG))?\b/i
+const DRUM_UNIT_PATTERN = /^(?:DRM|DRUMS?|DR)$/i
+
+function containerFromLabel(hint?: PackHint, baseUnit?: string | null): PackFamilyId | null {
   const label = hint?.packageType?.trim().toLowerCase()
   if (label && PACKAGE_TYPE_FAMILY[label]) return PACKAGE_TYPE_FAMILY[label]
   if (label) return null
+  const unit = baseUnit?.trim() ?? ''
+  if (DRUM_UNIT_PATTERN.test(unit) || DRUM_SIZE_PATTERN.test(unit)) return 'drums'
   const name = hint?.name ?? ''
   if (!name) return null
   if (BIB_PATTERN.test(name)) return 'bib'
-  if (/\bDRUM\b/i.test(name)) return 'drums'
+  if (/\b(DRUM|DRM)\b/i.test(name) || DRUM_SIZE_PATTERN.test(name)) return 'drums'
   if (/\b(TOTE|IBC)\b/i.test(name)) return 'totes'
   if (/\bKEG\b/i.test(name)) return 'kegs'
   if (/\bPAIL\b/i.test(name)) return 'pails'
@@ -134,7 +143,7 @@ export function packFamily(
 ): PackFamilyId {
   // A pack size of 1 only means "one unit as priced"; purchase lines carry 1
   // for drums, pails and cases alike, so the container label decides.
-  if (packSize === 1) return containerFromLabel(hint) ?? 'bulk'
+  if (packSize === 1) return containerFromLabel(hint, baseUnit) ?? 'bulk'
   const perUnit = gallonsPerUnit(baseUnit)
   if (perUnit === null) return 'other'
   const gallons = packSize * perUnit
