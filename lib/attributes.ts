@@ -147,12 +147,15 @@ const CATEGORY_PATTERNS: { label: string; test: RegExp }[] = [
     test: /COMPRESSOR|COMPRO|PAG\s*COMP|\bCOMP\b|SYNDURO|\bPZA\b|AIR\s*COMP|\bCORENA\b/,
   },
   {
-    label: 'Transmission Fluid',
-    test: /\bATF\b|ATF\s*\+?\s*4|ATF\s*D|TRANSMISSION|TRANSOIL|POWERTRAN|POWERDRIVE|DURATRAN|\bTRANS\b|\bMV\b|DEXRON|MERCON|DURADRIVE/,
+    label: 'Antifreeze & Coolant',
+    // Checked before Transmission Fluid so "SHELLZONE 50/50 MV AF" is not
+    // read as an MV transmission fluid. Only real coolant mix ratios: a bare NN/NN also matches oil grades
+    // ("10/30", "15/40"), gear grades ("75/90") and case counts ("10/14OZ").
+    test: /ANT[I]?\s*-?FRE?E?ZE|ANTFRZ|COOLANT|\bAF\b|AF\/CL|\b(?:50\/50|60\/40|40\/60|55\/45|45\/55)\b|SHELLZONE|DEX-?COOL|PRESTONE|\bZEREX\b|FLEET\s*(CHARGE|COOL)|\bELC\b|\bOAT\b/,
   },
   {
-    label: 'Antifreeze & Coolant',
-    test: /ANT[I]?\s*-?FRE?E?ZE|ANTFRZ|COOLANT|\bAF\b|AF\/CL|\d{2}\/\d{2}|SHELLZONE|DEX-?COOL|PRESTONE|\bZEREX\b|FLEET\s*(CHARGE|COOL)|\bELC\b|\bOAT\b/,
+    label: 'Transmission Fluid',
+    test: /\bATF\b|ATF\s*\+?\s*4|ATF\s*D|TRANSMISSION|TRANSOIL|POWERTRAN|POWERDRIVE|DURATRAN|\bTRANS\b|\bMV\b|DEXRON|MERCON|DURADRIVE/,
   },
   { label: 'Turbine Oil', test: /TURBINE|\bTURBO\b|TURBOFLO|SUNVIS/ },
   {
@@ -165,12 +168,12 @@ const CATEGORY_PATTERNS: { label: string; test: RegExp }[] = [
   },
   {
     label: 'Gear Oil',
-    test: /\bGEAR\b|\bEP\s*\d|\b80W|\b85W|\b75W|\bGL-?\d|OMALA|\bSPIRAX\b|\bTRAXON\b|\bMEROPA\b/,
+    test: /\bGEAR\b|\bEP\s*\d|\b80W|\b85W|\b75W|\b(?:75|80|85)\/(?:90|140)\b|\bGL-?\d|OMALA|\bSPIRAX\b|\bTRAXON\b|\bMEROPA\b/,
   },
   { label: 'Rock Drill Oil', test: /ROCK\s*DRILL/ },
   {
     label: 'Engine Oil',
-    test: /ENGINE|MOTOR\s*OIL|\bDURON\b|\b\d{1,2}W-?\d{2}\b|\bSAE\b|DIESEL|\bCF\b|\bCK-?4\b|ROTELLA|RIMULA|MYSELLA|ARGINA|SENTRON|\bDELO\b|DELVAC|\bRUBIA\b/,
+    test: /ENGINE|MOTOR\s*OIL|\bDURON\b|\b\d{1,2}W-?\d{2}\b|\b(?:0|5|10|15|20|25)\/(?:20|30|40|50|60)\b|\bSAE\b|DIESEL|\bCF\b|\bCK-?4\b|ROTELLA|RIMULA|MYSELLA|ARGINA|SENTRON|\bDELO\b|DELVAC|\bRUBIA\b/,
   },
   { label: 'Metalworking Fluid', test: /METALWORK|CUTTING|SOLUBLE/ },
   { label: 'Solvent & Cleaner', test: /SOLVENT|CLEAN(ING|ER)?|FLUSH(ING)?|DEGREAS/ },
@@ -638,10 +641,20 @@ export function sameFoodGradeSegment(
 // base-oil viscosity, not the product's grade, so greases are never filled.
 const GREASE_NAME = /\b(GREASE|GRS|NLGI|MULTIPLEX|MOLY)\b/i
 
+export const COOLANT_CATEGORY = 'Antifreeze & Coolant'
+
+// Coolants have no viscosity grade or base-oil formulation; numbers in their
+// names are concentrations ("100% AF") or part numbers ("PA 460").
+export function isCoolant(name: string, category?: string | null): boolean {
+  if (category) return category === COOLANT_CATEGORY
+  return deriveCategory(name) === COOLANT_CATEGORY
+}
+
 export function deriveViscosity(name: string, category?: string | null): string | null {
   if (category === 'Grease' || GREASE_NAME.test(name)) return null
+  if (isCoolant(name, category)) return null
   return viscosityFromName(name)
-  }
+}
 
 // Product categories that are inherently industrial-plant lubricants. When a
 // name carries no more-specific application signal, membership in one of these
@@ -685,6 +698,7 @@ export function deriveSubcategory(
   name: string,
   category?: string | null,
 ): string | null {
+  if (isCoolant(name, category)) return null
   const upper = name.toUpperCase()
   const patterns =
     category && HYDRAULIC_FORMULATION_CATEGORIES.has(category)
@@ -723,7 +737,7 @@ export function deriveAttributes(
     category,
     application: deriveApplication(name, category),
     subcategory: deriveSubcategory(name, category),
-    viscosity: deriveViscosity(name),
+    viscosity: deriveViscosity(name, category),
     packageType: derivePackageType(name, packSize),
   }
 }
