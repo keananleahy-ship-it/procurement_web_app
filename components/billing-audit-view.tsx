@@ -325,7 +325,7 @@ function AuditTableRow({ row: r }: { row: AuditRow }) {
             <span className="tabular-nums">{perUnit(r.paid, unit)}</span>
             <span className="text-xs text-muted-foreground">
               {r.paidBasis === 'last' ? `Last ${formatDate(r.paidDate)}` : 'Period avg'}
-              {r.paidPerContainer && ` · per ${r.packageType?.toLowerCase() ?? 'pack'} / ${formatNumber(Math.round(r.packSize * 100) / 100)}`}
+                  {r.paidPerContainer && ` · per ${r.packageType?.toLowerCase() ?? 'pack'} / ${formatNumber(Math.round((r.containerSize ?? r.packSize) * 100) / 100)}`}
             </span>
           </div>
         ) : (
@@ -341,7 +341,8 @@ function AuditTableRow({ row: r }: { row: AuditRow }) {
             <span className="tabular-nums">{perUnit(r.offer, unit)}</span>
             <span className="text-xs text-muted-foreground">
               {r.offerVendor}
-              {r.offerNetworkWide && r.kind !== 'no_purchase' ? ' · network-wide' : ''}
+                  {r.offerNetworkWide && r.kind !== 'no_purchase' ? ' · network-wide' : ''}
+                  {r.offerPerContainer && r.containerSize ? ` · per ${r.packageType?.toLowerCase() ?? 'container'} / ${r.containerSize}` : ''}
               {' · '}
               {formatDate(r.offerDate)}
             </span>

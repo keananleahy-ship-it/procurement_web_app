@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { locations, products, purchaseVolumes } from '@/lib/db/schema'
 import { getAllRows } from '@/lib/comparison'
+import { packFamily } from '@/lib/pack-family'
 
 export type AuditKind = 'compared' | 'no_price' | 'no_purchase' | 'no_cost'
 
@@ -25,6 +26,10 @@ export type AuditRow = {
   paidBasis: 'last' | 'avg' | null
   // the source reported cost per container and it was divided by pack size
   paidPerContainer: boolean
+  // units per container used to restate whichever side was per container
+  containerSize: number | null
+  // the sheet listed a drum/pail price and it was divided to per unit
+  offerPerContainer: boolean
   annualVolume: number | null
   spend: number | null
   // --- the vendor's price sheet (per base unit, before freight) ---
@@ -84,6 +89,48 @@ function normalizePaid(paid: number, offer: number, pack: number) {
     }
   }
   return { paid, perContainer: false }
+}
+
+// Snowflake drum and pail products carry pack size 1, so the container lives
+// only in the label or name. One side is then often priced per container
+// ($932 drum) and the other per gallon ($17.92). Weight-based greases are
+// sold per pound or per keg and are left alone.
+const WEIGHT_PATTERN = /GREASE|\bGRS\b|NLGI|\d\s*#|\bLBS?\b|POUND|\b1\s*\/\s*(?:120|400)\b/i
+const WEIGHT_UNITS = new Set(['lb', 'lbs', 'pound', 'pounds', 'kg'])
+
+function containerGallons(p: {
+  name: string
+  packageType: string | null
+  category: string | null
+  baseUnit: string | null
+  packSize: number
+}): { size: number; label: 'drum' | 'pail' } | null {
+  if (/grease/i.test(p.category ?? '')) return null
+  if (WEIGHT_UNITS.has((p.baseUnit ?? '').trim().toLowerCase())) return null
+  if (WEIGHT_PATTERN.test(p.name)) return null
+  // Name first: P66 "…,1/55" and "…,1/5P" lines carry a "Bulk" label.
+  if (/\b205\s*L?\b|\b1\s*\/\s*205\b/i.test(p.name) || (p.packSize === 205 && !/gal|ugl|usg/i.test(p.baseUnit ?? '')))
+    return { size: 54.16, label: 'drum' }
+  if (/\b1\s*[/*]\s*55\b|(?<![\d.])55\s*-?\s*(?:GAL|GL|G|UGL|USG)\b|\bDRUM\b/i.test(p.name))
+    return { size: 55, label: 'drum' }
+  if (/\b20\s*L\b/i.test(p.name) || (p.packSize === 20 && !/gal|ugl|usg/i.test(p.baseUnit ?? '')))
+    return { size: 5.2834, label: 'pail' }
+  if (/\b1\s*[/*]\s*5\s*P\b|(?<![\d.\/*])5\s*-?\s*(?:GALL?(?:ONS?)?|GL|UGL|USG)\b|\bPAIL\b/i.test(p.name))
+    return { size: 5, label: 'pail' }
+  if (p.packSize > 1.5) return null
+  const family = packFamily(1, p.baseUnit, { name: p.name, packageType: p.packageType })
+  if (family === 'drums') return { size: 55, label: 'drum' }
+  if (family === 'pails') return { size: 5, label: 'pail' }
+  return null
+}
+
+function reconcileContainer(paid: number, offer: number, size: number) {
+  const band = Math.log(size >= 20 ? 1.5 : 1.35)
+  const r = Math.log(paid / offer)
+  const toSize = Math.log(size)
+  if (Math.abs(r - toSize) < band) return { paid: paid / size, offer, side: 'paid' as const }
+  if (Math.abs(r + toSize) < band) return { paid, offer: offer / size, side: 'offer' as const }
+  return null
 }
 
 export async function buildBillingAudit(): Promise<AuditRow[]> {
@@ -167,6 +214,7 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
       baseUnit: p.baseUnit ?? p.unit,
       packSize,
     }
+    const container = containerGallons({ ...base, name: p.name })
 
     for (const [locationId, slot] of slots ?? []) {
       const local = offers?.get(locationId)
@@ -180,12 +228,27 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
 
       let paid: number | null = rawPaid > 0 ? rawPaid : null
       let perContainer = false
+      let offerPrice = offer?.perBase ?? null
+      let offerPerContainer = false
+      let volumeFactor = 1
       if (paid != null && offer) {
         const n = normalizePaid(paid, offer.perBase, packSize)
         paid = n.paid
         perContainer = n.perContainer
+        if (perContainer) volumeFactor = packSize
+        else if (container) {
+          const c = reconcileContainer(paid, offer.perBase, container.size)
+          if (c?.side === 'paid') {
+            paid = c.paid
+            perContainer = true
+            volumeFactor = container.size
+          } else if (c?.side === 'offer') {
+            offerPrice = c.offer
+            offerPerContainer = true
+          }
+        }
       }
-      const volumeBase = perContainer ? slot.volume * packSize : slot.volume
+      const volumeBase = slot.volume * volumeFactor
 
       let elsewhere: AuditRow['elsewhere'] = null
       if (!offer && offers) {
@@ -194,7 +257,7 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
       }
 
       const kind: AuditKind = !offer ? 'no_price' : paid == null ? 'no_cost' : 'compared'
-      const ratio = offer && paid != null ? paid / offer.perBase : null
+      const ratio = offerPrice != null && paid != null ? paid / offerPrice : null
       rows.push({
         ...base,
         key: `${p.id}:${locationId ?? 'none'}`,
@@ -205,16 +268,18 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
         paidDate: slot.last?.date ?? null,
         paidBasis,
         paidPerContainer: perContainer,
+        containerSize: perContainer ? volumeFactor : offerPerContainer ? (container?.size ?? null) : null,
+        offerPerContainer,
         annualVolume: slot.volume,
         spend: paid != null ? paid * volumeBase : null,
-        offer: offer?.perBase ?? null,
+        offer: offerPrice,
         offerDate: offer?.date ?? null,
         offerVendor: offer?.vendor ?? null,
         offerNetworkWide: !!offer && !local?.length,
         offerCount: pool?.length ?? 0,
         elsewhere,
         ratio,
-        impact: offer && paid != null ? (paid - offer.perBase) * volumeBase : null,
+        impact: offerPrice != null && paid != null ? (paid - offerPrice) * volumeBase : null,
       })
     }
 
@@ -234,6 +299,8 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
         paidDate: null,
         paidBasis: null,
         paidPerContainer: false,
+        containerSize: null,
+        offerPerContainer: false,
         annualVolume: null,
         spend: null,
         offer: offer.perBase,
