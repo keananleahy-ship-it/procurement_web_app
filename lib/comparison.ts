@@ -25,6 +25,7 @@ import {
   normalizeUom,
   pricePerUnitFactor,
 } from '@/lib/uom'
+import { isNonSaleable } from '@/lib/non-saleable'
 import { gallonsPerUnit, packFamily } from '@/lib/pack-family'
 import { resolvePack, resolvePurchase } from '@/lib/pack-resolve'
 import { eq, isNotNull, isNull } from 'drizzle-orm'
@@ -438,6 +439,7 @@ async function loadVolumeMapsUncached(
   for (const r of rows) {
     const rawVol = Number(r.annualVolume ?? 0)
     if (!Number.isFinite(rawVol) || rawVol <= 0) continue
+    if (isNonSaleable(r)) continue
     const resolved = resolvePurchase({
       name: r.productName,
       category: r.category,
@@ -630,6 +632,7 @@ async function buildComparisonsUncached(
 
   const byKey = new Map<string, PriceRow[]>()
   for (const row of rows) {
+    if (isNonSaleable(row)) continue
     const key = groupKeyFor(row.productId, row.traits, tightness)
     const list = byKey.get(key) ?? []
     list.push(stripTraits(row))

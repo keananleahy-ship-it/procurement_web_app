@@ -8,6 +8,7 @@ import {
   type ProductComparison,
   type VolumeMaps,
 } from '@/lib/comparison'
+import { isNonSaleable } from '@/lib/non-saleable'
 import { requireUser } from '@/lib/roles'
 import { DEFAULT_TIGHTNESS, type Tightness } from '@/lib/traits'
 
@@ -54,6 +55,7 @@ export async function getLocationComparisons(): Promise<LocationComparison[]> {
 
   const byLocation = new Map<string, PriceRow[]>()
   for (const row of rows) {
+    if (isNonSaleable(row)) continue
     const key = row.locationId === null ? 'none' : String(row.locationId)
     const list = byLocation.get(key) ?? []
     list.push(row)

@@ -1,6 +1,7 @@
 // OEM-branded lines that arrive on a distributor's price sheet but can't be
 // resold (e.g. Acura / Honda genuine fluids on the Phillips66 sheet). They stay
-// in the catalog and price history but are kept out of Buying Opportunities.
+// in the catalog and price history but are kept out of Comparisons, savings
+// and Buying Opportunities.
 // HRC is Honda Racing Corporation, sold under the Honda program.
 export const NON_SALEABLE_BRANDS = ['Acura', 'Honda', 'HRC'] as const
 
