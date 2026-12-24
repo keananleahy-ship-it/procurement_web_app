@@ -154,8 +154,19 @@ function gallonsPerCase(name: string): number | null {
     const n = Number(jugs[1])
     return n >= 2 && n <= 12 ? n : null
   }
-  const quarts = name.match(/,\s*(6|12|24)\s*\/\s*1\s*(?:,|$)/)
-  return quarts ? Number(quarts[1]) / 4 : null
+  const quarts = bareQuartCase(name)
+  return quarts ? quarts / 4 : null
+}
+
+// P66 names like "P66,SHIELD VALOR,5W30,12/1,GEN3": a case of N quarts.
+function bareQuartCase(name: string): number | null {
+  const m = name.match(/,\s*(6|12|24)\s*\/\s*1\s*(?:,|$)/)
+  return m ? Number(m[1]) : null
+}
+
+// Snowflake reports these P66 lines per quart while the sheet is per gallon.
+function isPaidPerQuartVsGallon(paid: number, offer: number) {
+  return Math.abs(Math.log(paid / offer) + Math.log(4)) < Math.log(1.35)
 }
 
 // Snowflake reports quart-case cost per quart, while sheets price either the
@@ -325,6 +336,12 @@ export async function buildBillingAudit(): Promise<AuditRow[]> {
             perContainer = true
             volumeFactor = caseGallons
           }
+        }
+        const untouched = !perContainer && !offerPerContainer && !paidPerQuart
+        if (untouched && !quarts && bareQuartCase(p.name) && offerPrice != null && isPaidPerQuartVsGallon(paid, offerPrice)) {
+          paid = paid * 4
+          paidPerQuart = true
+          volumeFactor = 0.25
         }
       }
       const volumeBase = slot.volume * volumeFactor
