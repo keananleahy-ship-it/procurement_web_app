@@ -28,6 +28,12 @@ const VENDOR_KEY_ALIASES: Record<string, string> = {
   honda: 'phillips66',
   prohonda: 'phillips66',
   acura: 'phillips66',
+  // Hutchens Petroleum branches and drop-ship lines are one vendor.
+  hutchens: 'hutchenspetroleumcorp',
+  hutchenspe: 'hutchenspetroleumcorp',
+  hutchenspetroleum: 'hutchenspetroleumcorp',
+  hutchensrentzeden: 'hutchenspetroleumcorp',
+  hutchenspetroleumcorpdropship: 'hutchenspetroleumcorp',
 }
 
 // Identity key with known aliases folded in. Use this (not normalizeVendorKey)
