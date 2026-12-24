@@ -12,6 +12,7 @@ import {
   type Tightness,
 } from '@/lib/traits'
 import { normalizeUom } from '@/lib/uom'
+import { resolvePurchase } from '@/lib/pack-resolve'
 import { isNonSaleable } from '@/lib/non-saleable'
 import { eq } from 'drizzle-orm'
 
@@ -229,11 +230,19 @@ export async function buildOpportunities(
       }
       acc.set(id, a)
     }
-    a.annualVolume += vol
-    const cost = r.baselineUnitCost != null ? Number(r.baselineUnitCost) : NaN
+    const resolved = resolvePurchase({
+      name: r.productName,
+      category: r.category,
+      productBaseUnit: r.productBaseUnit,
+      packSize: r.packSize,
+      annualVolume: vol,
+      baselineUnitCost: r.baselineUnitCost != null ? Number(r.baselineUnitCost) : null,
+    })
+    a.annualVolume += resolved.annualVolume
+    const cost = resolved.baselineUnitCost ?? NaN
     if (Number.isFinite(cost) && cost > 0) {
-      a.costVol += cost * vol
-      a.costWeight += vol
+      a.costVol += cost * resolved.annualVolume
+      a.costWeight += resolved.annualVolume
     }
   }
 

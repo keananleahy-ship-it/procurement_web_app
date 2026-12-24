@@ -26,7 +26,7 @@ import {
   pricePerUnitFactor,
 } from '@/lib/uom'
 import { gallonsPerUnit, packFamily } from '@/lib/pack-family'
-import { resolvePack } from '@/lib/pack-resolve'
+import { resolvePack, resolvePurchase } from '@/lib/pack-resolve'
 import { eq, isNotNull, isNull } from 'drizzle-orm'
 import { cache } from 'react'
 
@@ -436,8 +436,17 @@ async function loadVolumeMapsUncached(
   }
 
   for (const r of rows) {
-    const vol = Number(r.annualVolume ?? 0)
-    if (!Number.isFinite(vol) || vol <= 0) continue
+    const rawVol = Number(r.annualVolume ?? 0)
+    if (!Number.isFinite(rawVol) || rawVol <= 0) continue
+    const resolved = resolvePurchase({
+      name: r.productName,
+      category: r.category,
+      productBaseUnit: r.productBaseUnit,
+      packSize: r.packSize,
+      annualVolume: rawVol,
+      baselineUnitCost: r.baselineUnitCost != null ? Number(r.baselineUnitCost) : null,
+    })
+    const vol = resolved.annualVolume
     maps.total += vol
     maps.locationNames.set(r.locationId, r.locationName ?? 'Unassigned')
     if (r.productId === null || !r.productName) {
@@ -455,8 +464,8 @@ async function loadVolumeMapsUncached(
         name: r.productName,
       })
     }
-    const cost = r.baselineUnitCost != null ? Number(r.baselineUnitCost) : null
-    const unit = r.baseUnit ?? null
+    const cost = resolved.baselineUnitCost
+    const unit = resolved.restated ? (r.productBaseUnit ?? null) : (r.baseUnit ?? null)
 
     const perProd = maps.byProduct.get(r.productId) ?? new Map()
     accumulate(perProd, r.locationId, vol, cost, unit)

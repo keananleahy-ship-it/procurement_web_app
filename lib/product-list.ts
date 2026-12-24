@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { locations, products, purchaseVolumes } from '@/lib/db/schema'
 import { getAllRows } from '@/lib/comparison'
+import { resolvePurchase } from '@/lib/pack-resolve'
 import { type UnitShare, mergeUnitShares } from '@/lib/unit-breakdown'
 
 // One row per product at each location it is priced or purchased at. A
@@ -91,21 +92,33 @@ export async function buildProductList(): Promise<ProductListRow[]> {
     return agg
   }
 
+  const productById = new Map(prods.map((p) => [p.id, p]))
   for (const v of volumeRows) {
     if (v.productId == null) continue
-    const vol = Number(v.annualVolume ?? 0)
-    if (!Number.isFinite(vol) || vol <= 0) continue
+    const rawVol = Number(v.annualVolume ?? 0)
+    if (!Number.isFinite(rawVol) || rawVol <= 0) continue
+    const prod = productById.get(v.productId)
+    const resolved = resolvePurchase({
+      name: prod?.name ?? null,
+      category: prod?.category ?? null,
+      productBaseUnit: prod?.baseUnit ?? prod?.unit ?? null,
+      packSize: prod?.packSize ?? null,
+      annualVolume: rawVol,
+      baselineUnitCost: v.baselineUnitCost != null ? Number(v.baselineUnitCost) : null,
+      lastUnitCost: v.lastUnitCost != null ? Number(v.lastUnitCost) : null,
+    })
+    const vol = resolved.annualVolume
     const agg = slot(v.productId, v.locationId, v.locationName)
     agg.volume += vol
     agg.units = mergeUnitShares(agg.units, v.unitBreakdown)
-    agg.volumeUnit ??= v.baseUnit
+    agg.volumeUnit ??= resolved.restated ? (prod?.baseUnit ?? null) : v.baseUnit
     if (v.period) agg.periods.add(v.period)
-    const paid = v.baselineUnitCost != null ? Number(v.baselineUnitCost) : NaN
+    const paid = resolved.baselineUnitCost ?? NaN
     if (Number.isFinite(paid) && paid > 0) {
       agg.paidWeighted += paid * vol
       agg.paidVolume += vol
     }
-    const last = v.lastUnitCost != null ? Number(v.lastUnitCost) : NaN
+    const last = resolved.lastUnitCost ?? NaN
     const lastDate = v.lastPurchaseDate ? String(v.lastPurchaseDate).slice(0, 10) : null
     if (Number.isFinite(last) && last > 0 && lastDate && (!agg.lastPaid || lastDate > agg.lastPaid.date)) {
       agg.lastPaid = { cost: last, date: lastDate }
