@@ -179,6 +179,19 @@ export const vendors = pgTable('vendors', {
   createdAt: timestamp('createdAt').notNull().defaultNow(),
 })
 
+// Vendor-specific inbound freight per US gallon. locationId null = the vendor's
+// rate for every location. Precedence: vendor+location > vendor (all) >
+// location default; each family (bulk / packaged) falls back independently.
+export const vendorFreightRates = pgTable('vendor_freight_rates', {
+  id: serial('id').primaryKey(),
+  userId: text('userId').notNull(),
+  vendorId: integer('vendorId').notNull(),
+  locationId: integer('locationId'),
+  bulkFreightPerGal: numeric('bulkFreightPerGal', { precision: 10, scale: 4 }),
+  packagedFreightPerGal: numeric('packagedFreightPerGal', { precision: 10, scale: 4 }),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+})
+
 export const canonicalItems = pgTable('canonical_items', {
   id: serial('id').primaryKey(),
   userId: text('userId').notNull(),

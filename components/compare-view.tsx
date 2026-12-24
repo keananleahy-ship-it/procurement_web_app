@@ -697,12 +697,18 @@ function ComparisonCard({
                               <span
                                 className="text-[11px] font-medium text-warning"
                                 title={
-                                  o.freightFromLocation
-                                    ? 'Location freight estimate (set on the Locations page)'
-                                    : 'User-supplied freight estimate'
+                                  o.freightFromVendor
+                                    ? 'Vendor freight rate (set on the Locations page)'
+                                    : o.freightFromLocation
+                                      ? 'Location freight estimate (set on the Locations page)'
+                                      : 'User-supplied freight estimate'
                                 }
                               >
-                                {o.freightFromLocation ? 'loc est.' : 'est.'}
+                                {o.freightFromVendor
+                                  ? 'vendor est.'
+                                  : o.freightFromLocation
+                                    ? 'loc est.'
+                                    : 'est.'}
                               </span>
                             )}
                           </span>
