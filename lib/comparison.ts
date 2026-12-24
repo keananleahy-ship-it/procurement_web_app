@@ -5,6 +5,7 @@ import {
   locations,
   products,
   purchaseVolumes,
+  vendorFreightRates,
   vendorPrices,
   vendors,
 } from '@/lib/db/schema'
@@ -54,6 +55,8 @@ export type PriceRow = {
   freightEstimated: boolean
   // freight filled from the location's bulk/packaged per-gallon estimate
   freightFromLocation: boolean
+  // freight filled from a vendor-specific rate (Locations page)
+  freightFromVendor: boolean
   // FOB offer with no freight supplied: understated cost
   freightIncomplete: boolean
   minOrderQty: number
@@ -177,11 +180,37 @@ export function groupKeyFor(
   return comparisonKey(traits, tightness) ?? `p${productId}`
 }
 
-// Per-selling-unit freight from the offer's location estimate, or null when the
-// offer is network-wide, the location has no rate for its pack family, or the
-// pack isn't measured in liquid volume.
-function locationFreightPerUnit(
+type FreightRatePair = { bulk: number | null; packaged: number | null }
+type VendorRateMap = Map<string, FreightRatePair>
+
+function positiveRate(value: string | null): number | null {
+  const n = Number(value)
+  return value != null && n > 0 ? n : null
+}
+
+function vendorRateKey(vendorId: number, locationId: number | null): string {
+  return `${vendorId}:${locationId ?? '*'}`
+}
+
+async function loadVendorFreightRates(): Promise<VendorRateMap> {
+  const rows = await db.select().from(vendorFreightRates)
+  const map: VendorRateMap = new Map()
+  for (const r of rows) {
+    map.set(vendorRateKey(r.vendorId, r.locationId), {
+      bulk: positiveRate(r.bulkFreightPerGal),
+      packaged: positiveRate(r.packagedFreightPerGal),
+    })
+  }
+  return map
+}
+
+// Per-selling-unit freight estimate for an offer with no quoted freight, or
+// null when the offer is network-wide, no rate covers its pack family, or the
+// pack isn't measured in liquid volume. Most specific rate wins per family:
+// vendor at this location > vendor at all locations > location default.
+function estimatedFreightPerUnit(
   r: {
+    vendorId: number
     locationId: number | null
     bulkFreightPerGal: string | null
     packagedFreightPerGal: string | null
@@ -191,7 +220,8 @@ function locationFreightPerUnit(
     packageType: string | null
   },
   packSize: number,
-): number | null {
+  vendorRates: VendorRateMap,
+): { amount: number; source: 'vendor' | 'location' } | null {
   if (r.locationId == null) return null
   const baseUnit = r.baseUnit ?? r.unit
   const perUnit = gallonsPerUnit(baseUnit)
@@ -201,11 +231,19 @@ function locationFreightPerUnit(
     packageType: r.packageType,
   })
   if (family === 'other') return null
-  const rate = Number(
+  const pick = (p: FreightRatePair | undefined) =>
+    p ? (family === 'bulk' ? p.bulk : p.packaged) : null
+  const vendorRate =
+    pick(vendorRates.get(vendorRateKey(r.vendorId, r.locationId))) ??
+    pick(vendorRates.get(vendorRateKey(r.vendorId, null)))
+  if (vendorRate != null) {
+    return { amount: vendorRate * packSize * perUnit, source: 'vendor' }
+  }
+  const locationRate = positiveRate(
     family === 'bulk' ? r.bulkFreightPerGal : r.packagedFreightPerGal,
   )
-  if (!(rate > 0)) return null
-  return rate * packSize * perUnit
+  if (locationRate == null) return null
+  return { amount: locationRate * packSize * perUnit, source: 'location' }
 }
 
 // Shared workspace: not filtered by userId.
@@ -216,6 +254,7 @@ export const getAllRows = cache(loadAllRows)
 async function loadAllRows(): Promise<
   (PriceRow & { traits: ProductTraits })[]
 > {
+  const vendorRatesPromise = loadVendorFreightRates()
   const rows = await db
     .select({
       priceId: vendorPrices.id,
@@ -255,6 +294,7 @@ async function loadAllRows(): Promise<
     .leftJoin(vendors, eq(vendors.id, vendorPrices.vendorId))
     .leftJoin(locations, eq(locations.id, vendorPrices.locationId))
     .where(isNull(vendorPrices.supersededAt))
+  const vendorRates = await vendorRatesPromise
 
   return (
     rows
@@ -288,11 +328,11 @@ async function loadAllRows(): Promise<
         const quotedShipping = Number(r.shippingCost ?? 0) * priceScale
         const minOrderQty = Number(r.minOrderQty ?? 1) || 1
         const freightTerms = r.freightTerms ?? 'fob'
-        const locationFreight =
+        const estimate =
           freightTerms !== 'delivered' && quotedShipping === 0
-            ? locationFreightPerUnit(r, packSize)
+            ? estimatedFreightPerUnit(r, packSize, vendorRates)
             : null
-        const shippingCost = locationFreight ?? quotedShipping
+        const shippingCost = estimate?.amount ?? quotedShipping
         const deliveredPrice =
           r.deliveredPrice != null ? Number(r.deliveredPrice) * priceScale : null
 
@@ -331,8 +371,9 @@ async function loadAllRows(): Promise<
           shippingCost,
           freightPerBaseUnit:
             effectiveBasis === 'fob' ? shippingCost / packSize : 0,
-          freightEstimated: Boolean(r.freightEstimated) || locationFreight != null,
-          freightFromLocation: locationFreight != null,
+          freightEstimated: Boolean(r.freightEstimated) || estimate != null,
+          freightFromLocation: estimate?.source === 'location',
+          freightFromVendor: estimate?.source === 'vendor',
           freightIncomplete: effectiveBasis === 'fob' && shippingCost === 0,
           minOrderQty,
           currency: r.currency,
