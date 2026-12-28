@@ -4,6 +4,12 @@ import { Fragment, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { useCanEdit } from '@/components/role-provider'
+import {
+  OpportunityDecisionDialog,
+  type DecisionTarget,
+} from '@/components/opportunity-decision-dialog'
 import { PriceAgeBadge } from '@/components/price-age-badge'
 import { formatCurrency, formatNumber } from '@/lib/format'
 import { TRAITS } from '@/lib/traits'
@@ -369,10 +375,13 @@ function ComparedTable({
 }
 
 function OfferList({ row }: { row: Row }) {
+  const canEdit = useCanEdit()
+  const [recording, setRecording] = useState<DecisionTarget | null>(null)
   if (row.offers.length === 0) {
     return <p className="text-sm text-muted-foreground">No comparable offers from this supplier selection.</p>
   }
   return (
+    <>
     <table className="w-full text-xs">
       <thead className="text-left text-muted-foreground">
         <tr>
@@ -382,6 +391,7 @@ function OfferList({ row }: { row: Row }) {
           <th className="py-1 pr-3 text-right font-medium">Pack</th>
           <th className="py-1 pr-3 text-right font-medium">Landed $/unit</th>
           <th className="py-1 text-right font-medium">vs paid</th>
+          {canEdit && <th className="py-1 pl-3"><span className="sr-only">Decision</span></th>}
         </tr>
       </thead>
       <tbody>
@@ -418,11 +428,40 @@ function OfferList({ row }: { row: Row }) {
               >
                 {diff === null ? '—' : `${diff > 0 ? '+' : ''}${formatCurrency(diff)}`}
               </td>
+              {canEdit && (
+                <td className="py-1 pl-3 text-right">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-xs"
+                    onClick={() =>
+                      setRecording({
+                        mode: 'record',
+                        fromProductId: row.productId,
+                        fromProductName: row.productName,
+                        locationId: row.locationId,
+                        locationName: row.locationName,
+                        toPriceId: o.priceId,
+                        toProductName: o.productName,
+                        toVendorName: o.vendorName,
+                        baselineUnitCost: row.paidUnitCost,
+                        targetUnitCost: o.pricePerBaseUnit,
+                        annualVolume: row.annualVolume,
+                        baseUnit: row.baseUnit,
+                      })
+                    }
+                  >
+                    Record decision
+                  </Button>
+                </td>
+              )}
             </tr>
           )
         })}
       </tbody>
     </table>
+    <OpportunityDecisionDialog target={recording} onClose={() => setRecording(null)} />
+    </>
   )
 }
 

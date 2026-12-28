@@ -24,6 +24,7 @@ import {
   Database,
   Wrench,
   ChevronRight,
+  ListChecks,
   type LucideIcon,
 } from 'lucide-react'
 import { type Role, ROLE_LABELS, isValidationOnly } from '@/lib/roles-shared'
@@ -33,6 +34,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon }
 const primaryNav: NavItem[] = [
   { href: '/', label: 'Overview', icon: LayoutDashboard },
   { href: '/opportunities', label: 'Buying Opportunities', icon: Target },
+  { href: '/opportunity-tracker', label: 'Opportunity Tracker', icon: ListChecks },
   { href: '/compare', label: 'Compare Products', icon: GitCompareArrows },
   { href: '/savings', label: 'Savings Opportunities', icon: PiggyBank },
   { href: '/billing-audit', label: 'Billing Audit', icon: ReceiptText },
