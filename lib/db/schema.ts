@@ -200,6 +200,9 @@ export const opportunityDecisions = pgTable('opportunity_decisions', {
   id: serial('id').primaryKey(),
   // 'acted' | 'declined'
   status: text('status').notNull(),
+  // 'switch' = move to another offer; 'renegotiation' = same product and
+  // supplier at a negotiated price (no vendor offer, toPriceId null)
+  kind: text('kind').notNull().default('switch'),
   // what was being bought
   fromProductId: integer('fromProductId').notNull(),
   fromProductName: text('fromProductName').notNull(),

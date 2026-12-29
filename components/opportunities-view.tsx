@@ -377,11 +377,44 @@ function ComparedTable({
 function OfferList({ row }: { row: Row }) {
   const canEdit = useCanEdit()
   const [recording, setRecording] = useState<DecisionTarget | null>(null)
+  const renegotiate = canEdit && (
+    <div className="mb-2 flex items-center justify-between gap-3">
+      <p className="text-xs text-muted-foreground">
+        Negotiated a better price with the current supplier instead?
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-6 px-2 text-xs"
+        onClick={() =>
+          setRecording({
+            mode: 'renegotiate',
+            productId: row.productId,
+            productName: row.productName,
+            locationId: row.locationId,
+            locationName: row.locationName,
+            baselineUnitCost: row.paidUnitCost,
+            annualVolume: row.annualVolume,
+            baseUnit: row.baseUnit,
+          })
+        }
+      >
+        Log renegotiation
+      </Button>
+    </div>
+  )
   if (row.offers.length === 0) {
-    return <p className="text-sm text-muted-foreground">No comparable offers from this supplier selection.</p>
+    return (
+      <>
+        {renegotiate}
+        <p className="text-sm text-muted-foreground">No comparable offers from this supplier selection.</p>
+        <OpportunityDecisionDialog target={recording} onClose={() => setRecording(null)} />
+      </>
+    )
   }
   return (
     <>
+    {renegotiate}
     <table className="w-full text-xs">
       <thead className="text-left text-muted-foreground">
         <tr>

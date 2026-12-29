@@ -156,6 +156,70 @@ export async function recordOpportunityDecision(input: {
   revalidatePath('/opportunities')
 }
 
+// Records a renegotiation with the current supplier on an existing purchase:
+// same product, a negotiated price entered by hand, no vendor offer needed.
+export async function recordRenegotiation(input: {
+  productId: number
+  locationId: number | null
+  supplierName: string
+  baselineUnitCost: number | null
+  negotiatedUnitCost: number
+  annualVolume: number
+  baseUnit: string | null
+  status: string
+  decidedOn: string
+  effectiveOn?: string
+  decisionMakers: string
+  reason?: string
+  notes?: string
+}) {
+  const current = await requireEditor()
+  const fields = parseFields(input)
+  const productId = positiveId(input.productId, 'purchased product')
+  const locationId = input.locationId == null ? null : positiveId(input.locationId, 'location')
+  const supplierName = text(input.supplierName, 'Supplier', 200, true)!
+  const baseline = money(input.baselineUnitCost, 'Paid cost')
+  const negotiated = money(input.negotiatedUnitCost, 'Negotiated price', true)!
+  const volume = Number(input.annualVolume)
+  if (!Number.isFinite(volume) || volume < 0 || volume > 1e9) {
+    throw new Error('Invalid annual volume')
+  }
+
+  const [[product], location] = await Promise.all([
+    db.select({ name: products.name }).from(products).where(eq(products.id, productId)).limit(1),
+    locationId == null
+      ? Promise.resolve([] as { name: string }[])
+      : db.select({ name: locations.name }).from(locations).where(eq(locations.id, locationId)).limit(1),
+  ])
+  if (!product) throw new Error('Purchased product not found')
+  if (locationId != null && !location[0]) throw new Error('Location not found')
+
+  const anticipated = baseline != null ? (baseline - negotiated) * volume : null
+
+  await db.insert(opportunityDecisions).values({
+    ...fields,
+    kind: 'renegotiation',
+    fromProductId: productId,
+    fromProductName: product.name,
+    locationId,
+    locationName: location[0]?.name ?? null,
+    toPriceId: null,
+    toProductId: productId,
+    toProductName: product.name,
+    toVendorId: null,
+    toVendorName: supplierName,
+    baseUnit: text(input.baseUnit, 'Unit', 40),
+    baselineUnitCost: baseline?.toFixed(4) ?? null,
+    targetUnitCost: negotiated.toFixed(4),
+    annualVolume: volume.toFixed(2),
+    anticipatedAnnualSavings: anticipated?.toFixed(2) ?? null,
+    createdByUserId: current.id,
+    createdByName: current.name,
+  })
+  revalidatePath('/opportunity-tracker')
+  revalidatePath('/opportunities')
+}
+
 export async function updateOpportunityDecision(
   id: number,
   input: {

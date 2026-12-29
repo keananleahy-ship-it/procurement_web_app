@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import {
   recordOpportunityDecision,
+  recordRenegotiation,
   updateOpportunityDecision,
 } from '@/app/actions/opportunity-decisions'
 import { formatCurrency } from '@/lib/format'
@@ -46,8 +47,19 @@ export type DecisionTarget =
       baseUnit: string | null
     }
   | {
+      mode: 'renegotiate'
+      productId: number
+      productName: string
+      locationId: number | null
+      locationName: string
+      baselineUnitCost: number | null
+      annualVolume: number
+      baseUnit: string | null
+    }
+  | {
       mode: 'edit'
       id: number
+      kind: 'switch' | 'renegotiation'
       fromProductName: string
       locationName: string
       toProductName: string
@@ -83,7 +95,9 @@ export function OpportunityDecisionDialog({
 }
 
 function keyOf(t: DecisionTarget) {
-  return t.mode === 'edit' ? `e${t.id}` : `r${t.fromProductId}:${t.locationId}:${t.toPriceId}`
+  if (t.mode === 'edit') return `e${t.id}`
+  if (t.mode === 'renegotiate') return `n${t.productId}:${t.locationId}`
+  return `r${t.fromProductId}:${t.locationId}:${t.toPriceId}`
 }
 
 function DecisionForm({ target, onClose }: { target: DecisionTarget; onClose: () => void }) {
@@ -105,17 +119,43 @@ function DecisionForm({ target, onClose }: { target: DecisionTarget; onClose: ()
   const set = <K extends keyof DecisionDraft>(k: K, v: DecisionDraft[K]) =>
     setDraft((d) => ({ ...d, [k]: v }))
 
+  const [supplierName, setSupplierName] = useState('')
+  const [negotiatedPrice, setNegotiatedPrice] = useState('')
+  const negotiated = negotiatedPrice.trim() === '' ? null : Number(negotiatedPrice)
+
+  const renegotiation =
+    target.mode === 'renegotiate' || (target.mode === 'edit' && target.kind === 'renegotiation')
+
   const anticipated =
     target.mode === 'record' && target.baselineUnitCost != null
       ? (target.baselineUnitCost - target.targetUnitCost) * target.annualVolume
-      : null
+      : target.mode === 'renegotiate' &&
+          target.baselineUnitCost != null &&
+          negotiated != null &&
+          Number.isFinite(negotiated)
+        ? (target.baselineUnitCost - negotiated) * target.annualVolume
+        : null
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
     startTransition(async () => {
       try {
-        if (target.mode === 'record') {
+        if (target.mode === 'renegotiate') {
+          if (negotiated == null || !Number.isFinite(negotiated)) {
+            throw new Error('Enter the negotiated price')
+          }
+          await recordRenegotiation({
+            productId: target.productId,
+            locationId: target.locationId,
+            supplierName,
+            baselineUnitCost: target.baselineUnitCost,
+            negotiatedUnitCost: negotiated,
+            annualVolume: target.annualVolume,
+            baseUnit: target.baseUnit,
+            ...draft,
+          })
+        } else if (target.mode === 'record') {
           await recordOpportunityDecision({
             fromProductId: target.fromProductId,
             locationId: target.locationId,
@@ -142,12 +182,74 @@ function DecisionForm({ target, onClose }: { target: DecisionTarget; onClose: ()
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <DialogHeader>
-        <DialogTitle>{target.mode === 'record' ? 'Record decision' : 'Edit decision'}</DialogTitle>
+        <DialogTitle>
+          {target.mode === 'record'
+            ? 'Record decision'
+            : target.mode === 'renegotiate'
+              ? 'Log renegotiation'
+              : 'Edit decision'}
+        </DialogTitle>
         <DialogDescription>
-          {target.fromProductName} at {target.locationName}, compared with {target.toProductName} from{' '}
-          {target.toVendorName}.
+          {target.mode === 'renegotiate'
+            ? `${target.productName} at ${target.locationName}: a new price negotiated with the current supplier.`
+            : renegotiation
+              ? `${target.fromProductName} at ${target.locationName}, renegotiated with ${target.toVendorName}.`
+              : `${target.fromProductName} at ${target.locationName}, compared with ${target.toProductName} from ${target.toVendorName}.`}
         </DialogDescription>
       </DialogHeader>
+
+      {target.mode === 'renegotiate' && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="supplierName">Supplier</Label>
+              <Input
+                id="supplierName"
+                required
+                maxLength={200}
+                placeholder="Current supplier"
+                value={supplierName}
+                onChange={(e) => setSupplierName(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="negotiatedPrice">
+                Negotiated price{target.baseUnit ? ` per ${target.baseUnit}` : ''}
+              </Label>
+              <Input
+                id="negotiatedPrice"
+                type="number"
+                inputMode="decimal"
+                step="0.0001"
+                min="0"
+                required
+                value={negotiatedPrice}
+                onChange={(e) => setNegotiatedPrice(e.target.value)}
+              />
+            </div>
+          </div>
+          <dl className="grid grid-cols-3 gap-3 rounded-md border border-border bg-muted/40 p-3 text-sm">
+            <div>
+              <dt className="text-xs text-muted-foreground">Paid now</dt>
+              <dd className="tabular-nums">
+                {target.baselineUnitCost != null ? formatCurrency(target.baselineUnitCost) : '—'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Annual volume</dt>
+              <dd className="tabular-nums">
+                {Math.round(target.annualVolume).toLocaleString('en-US')} {target.baseUnit ?? ''}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Anticipated / yr</dt>
+              <dd className={cn('font-medium tabular-nums', anticipated != null && anticipated > 0 && 'text-emerald-700')}>
+                {anticipated != null ? money0(anticipated) : '—'}
+              </dd>
+            </div>
+          </dl>
+        </>
+      )}
 
       {target.mode === 'record' && (
         <dl className="grid grid-cols-3 gap-3 rounded-md border border-border bg-muted/40 p-3 text-sm">
@@ -173,11 +275,15 @@ function DecisionForm({ target, onClose }: { target: DecisionTarget; onClose: ()
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Outcome</legend>
         <div className="grid grid-cols-2 gap-2">
-          {(
-            [
-              ['acted', 'Acted on', 'Purchases move to this offer'],
-              ['declined', 'Not acted on', 'Investigated, decided against'],
-            ] as const
+          {(renegotiation
+            ? ([
+                ['acted', 'Price agreed', 'Supplier accepted the new price'],
+                ['declined', 'Not agreed', 'Pursued, no price change'],
+              ] as const)
+            : ([
+                ['acted', 'Acted on', 'Purchases move to this offer'],
+                ['declined', 'Not acted on', 'Investigated, decided against'],
+              ] as const)
           ).map(([value, label, hint]) => (
             <label
               key={value}
@@ -210,7 +316,7 @@ function DecisionForm({ target, onClose }: { target: DecisionTarget; onClose: ()
         </div>
         {acted && (
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="effectiveOn">Switch date</Label>
+            <Label htmlFor="effectiveOn">{renegotiation ? 'New price effective' : 'Switch date'}</Label>
             <Input id="effectiveOn" type="date" value={draft.effectiveOn} onChange={(e) => set('effectiveOn', e.target.value)} />
           </div>
         )}
@@ -233,7 +339,15 @@ function DecisionForm({ target, onClose }: { target: DecisionTarget; onClose: ()
           id="reason"
           required={!acted}
           rows={3}
-          placeholder={acted ? 'Why this offer was chosen' : 'e.g. OEM approval required, supplier reliability, minimum order too high'}
+          placeholder={
+            renegotiation
+              ? acted
+                ? 'e.g. matched competing quote, volume commitment'
+                : 'e.g. supplier declined, price locked by contract until renewal'
+              : acted
+                ? 'Why this offer was chosen'
+                : 'e.g. OEM approval required, supplier reliability, minimum order too high'
+          }
           value={draft.reason}
           onChange={(e) => set('reason', e.target.value)}
         />

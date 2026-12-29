@@ -63,6 +63,7 @@ function Kpi({
 export function OpportunityTrackerView({ decisions }: { decisions: TrackedDecision[] }) {
   const [tab, setTab] = useState<Tab>('acted')
   const [location, setLocation] = useState('__all')
+  const [kind, setKind] = useState<'__all' | TrackedDecision['kind']>('__all')
   const [editing, setEditing] = useState<DecisionTarget | null>(null)
   const canEdit = useCanEdit()
 
@@ -73,9 +74,11 @@ export function OpportunityTrackerView({ decisions }: { decisions: TrackedDecisi
   const filtered = useMemo(
     () =>
       decisions.filter(
-        (d) => location === '__all' || (d.locationName ?? 'All locations') === location,
+        (d) =>
+          (location === '__all' || (d.locationName ?? 'All locations') === location) &&
+          (kind === '__all' || d.kind === kind),
       ),
-    [decisions, location],
+    [decisions, location, kind],
   )
   const acted = filtered.filter((d) => d.status === 'acted')
   const leaking = acted.filter((d) => d.adoption === 'leaking')
@@ -93,6 +96,7 @@ export function OpportunityTrackerView({ decisions }: { decisions: TrackedDecisi
     setEditing({
       mode: 'edit',
       id: d.id,
+      kind: d.kind,
       fromProductName: d.fromProductName,
       locationName: d.locationName ?? 'all locations',
       toProductName: d.toProductName,
@@ -118,7 +122,8 @@ export function OpportunityTrackerView({ decisions }: { decisions: TrackedDecisi
             <Link href="/opportunities" className="font-medium text-primary underline-offset-2 hover:underline">
               Buying Opportunities
             </Link>
-            , expand its offers, and choose Record decision on the offer you investigated.
+            , expand its offers, and choose Record decision on the offer you investigated, or Log renegotiation
+            for a new price agreed with the current supplier.
           </p>
         </div>
       </div>
@@ -141,6 +146,18 @@ export function OpportunityTrackerView({ decisions }: { decisions: TrackedDecisi
                 {l}
               </option>
             ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          Type
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as typeof kind)}
+            className="h-8 min-w-40 rounded-md border border-input bg-card px-2 text-sm text-foreground"
+          >
+            <option value="__all">All</option>
+            <option value="switch">Supplier / product switch</option>
+            <option value="renegotiation">Renegotiation</option>
           </select>
         </label>
       </div>
@@ -205,7 +222,8 @@ export function OpportunityTrackerView({ decisions }: { decisions: TrackedDecisi
         Realized savings compare the latest price paid for the new item with the paid baseline recorded at the
         decision, on the item&apos;s trailing-12-month volume. The to-date figure is prorated from the switch date.
         Leakage counts a dated purchase of the original item after the switch date, or a price more than 2% above the
-        agreed offer.
+        agreed offer. Renegotiations keep the same item, so only the price check applies: paying more than 2% above the
+        negotiated price after it takes effect counts as leakage.
       </p>
 
       <OpportunityDecisionDialog target={editing} onClose={() => setEditing(null)} />
@@ -228,6 +246,17 @@ function Empty({ children }: { children: React.ReactNode }) {
 }
 
 function SwitchCell({ d }: { d: TrackedDecision }) {
+  if (d.kind === 'renegotiation') {
+    return (
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate font-medium text-foreground">{d.fromProductName}</span>
+        <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <Badge variant="outline" className="h-5 px-1.5 text-[11px]">Renegotiated</Badge>
+          {d.toVendorName ?? '—'}
+        </span>
+      </div>
+    )
+  }
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="truncate text-muted-foreground line-through decoration-muted-foreground/40">
@@ -439,7 +468,9 @@ function DeclinedTable({ rows, canEdit, onEdit }: TableProps) {
               <td className="max-w-64 px-3 py-2">
                 <div className="truncate">{d.fromProductName}</div>
                 <div className="truncate text-xs text-muted-foreground">
-                  vs {d.toProductName} · {d.toVendorName ?? '—'}
+                  {d.kind === 'renegotiation'
+                    ? `Renegotiation with ${d.toVendorName ?? '—'} at ${formatCurrency(d.targetUnitCost)}`
+                    : `vs ${d.toProductName} · ${d.toVendorName ?? '—'}`}
                 </div>
               </td>
               <td className="px-3 py-2">{d.locationName ?? 'All locations'}</td>

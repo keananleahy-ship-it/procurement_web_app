@@ -23,6 +23,7 @@ type PurchaseSnapshot = {
 export type TrackedDecision = {
   id: number
   status: 'acted' | 'declined'
+  kind: 'switch' | 'renegotiation'
   fromProductId: number
   fromProductName: string
   locationId: number | null
@@ -131,6 +132,7 @@ export async function buildOpportunityTracker(): Promise<TrackedDecision[]> {
     const base: TrackedDecision = {
       id: d.id,
       status: d.status === 'acted' ? 'acted' : 'declined',
+      kind: d.kind === 'renegotiation' ? 'renegotiation' : 'switch',
       fromProductId: d.fromProductId,
       fromProductName: d.fromProductName,
       locationId: d.locationId,
