@@ -192,6 +192,45 @@ export const vendorFreightRates = pgTable('vendor_freight_rates', {
   createdAt: timestamp('createdAt').notNull().defaultNow(),
 })
 
+// A buying opportunity a team investigated and either acted on (switched the
+// purchase at a location to a better offer) or declined. Baseline, target, and
+// volume are snapshotted at decision time so anticipated savings stay fixed;
+// realized savings and leakage are recomputed from live purchase volumes.
+export const opportunityDecisions = pgTable('opportunity_decisions', {
+  id: serial('id').primaryKey(),
+  // 'acted' | 'declined'
+  status: text('status').notNull(),
+  // 'switch' = move to another offer; 'renegotiation' = same product and
+  // supplier at a negotiated price (no vendor offer, toPriceId null)
+  kind: text('kind').notNull().default('switch'),
+  // what was being bought
+  fromProductId: integer('fromProductId').notNull(),
+  fromProductName: text('fromProductName').notNull(),
+  locationId: integer('locationId'),
+  locationName: text('locationName'),
+  // the offer chosen (acted) or considered (declined)
+  toPriceId: integer('toPriceId'),
+  toProductId: integer('toProductId').notNull(),
+  toProductName: text('toProductName').notNull(),
+  toVendorId: integer('toVendorId'),
+  toVendorName: text('toVendorName'),
+  baseUnit: text('baseUnit'),
+  baselineUnitCost: numeric('baselineUnitCost', { precision: 12, scale: 4 }),
+  targetUnitCost: numeric('targetUnitCost', { precision: 12, scale: 4 }).notNull(),
+  annualVolume: numeric('annualVolume', { precision: 14, scale: 2 }).notNull(),
+  anticipatedAnnualSavings: numeric('anticipatedAnnualSavings', { precision: 14, scale: 2 }),
+  decidedOn: date('decidedOn').notNull(),
+  // when purchases were expected to move to the new offer (acted only)
+  effectiveOn: date('effectiveOn'),
+  decisionMakers: text('decisionMakers').notNull(),
+  reason: text('reason'),
+  notes: text('notes'),
+  createdByUserId: text('createdByUserId').notNull(),
+  createdByName: text('createdByName'),
+  createdAt: timestamp('createdAt').notNull().defaultNow(),
+  updatedAt: timestamp('updatedAt').notNull().defaultNow(),
+})
+
 export const canonicalItems = pgTable('canonical_items', {
   id: serial('id').primaryKey(),
   userId: text('userId').notNull(),
